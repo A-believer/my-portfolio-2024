@@ -1,10 +1,33 @@
 import "./globals.css";
+import { DM_Sans, Space_Grotesk, JetBrains_Mono } from "next/font/google";
 import { ThemeProvider } from "../context/ThemeContext";
+import AppShell from "../components/AppShell";
+
+const dmSans = DM_Sans({
+  subsets: ["latin"],
+  weight: ["400", "500", "600"],
+  variable: "--font-dm-sans",
+  display: "swap",
+});
+
+const spaceGrotesk = Space_Grotesk({
+  subsets: ["latin"],
+  weight: ["400", "500", "600", "700"],
+  variable: "--font-space-grotesk",
+  display: "swap",
+});
+
+const jetbrainsMono = JetBrains_Mono({
+  subsets: ["latin"],
+  weight: ["400", "500", "600"],
+  variable: "--font-jetbrains-mono",
+  display: "swap",
+});
 
 export const metadata = {
-  title: "David Abolade — Full-Stack Developer & Product Builder",
+  title: "David Abolade — Software Developer",
   description:
-    "Portfolio of David Abolade, a Full-Stack Software Developer & Product Builder. Shipping high-scale SaaS, FinTech payments (Stripe/Paystack), and real-time systems with modern engineering and AI-accelerated velocity.",
+    "Personal portfolio of David Abolade. Full-stack software developer building SaaS, healthcare, and web applications.",
   icons: {
     icon: "/logo.svg",
   },
@@ -17,7 +40,11 @@ export const viewport = {
 
 export default function RootLayout({ children }) {
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html
+      lang="en"
+      suppressHydrationWarning
+      className={`${dmSans.variable} ${spaceGrotesk.variable} ${jetbrainsMono.variable}`}
+    >
       <head>
         <script
           dangerouslySetInnerHTML={{
@@ -25,7 +52,8 @@ export default function RootLayout({ children }) {
               (function() {
                 try {
                   var stored = localStorage.getItem('theme');
-                  var theme = stored ? stored : 'dark';
+                  var valid = stored === 'dark' || stored === 'light' || stored === 'tecno';
+                  var theme = valid ? stored : 'dark';
                   document.documentElement.setAttribute('data-theme', theme);
                 } catch (e) {}
               })();
@@ -34,7 +62,9 @@ export default function RootLayout({ children }) {
         />
       </head>
       <body>
-        <ThemeProvider>{children}</ThemeProvider>
+        <ThemeProvider>
+          <AppShell>{children}</AppShell>
+        </ThemeProvider>
       </body>
     </html>
   );
