@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import gsap from "gsap";
 import CountryCodeSelect from "../components/CountryCodeSelect";
+import { useToast } from "../context/ToastContext";
 
 const CATEGORIES = [
   { id: "app", label: "App" },
@@ -15,6 +16,7 @@ const CATEGORIES = [
 
 export default function IdeaBoxSection() {
   const rootRef = useRef(null);
+  const { toast } = useToast();
   const [countryKey, setCountryKey] = useState("NG:+234");
   const [dialCode, setDialCode] = useState("+234");
   const [form, setForm] = useState({
@@ -77,7 +79,9 @@ export default function IdeaBoxSection() {
       });
       const data = await res.json();
       if (!res.ok) {
-        setError(data.error || "Could not submit your idea.");
+        const msg = data.error || "Could not submit your idea.";
+        setError(msg);
+        toast.error(msg);
         return;
       }
 
@@ -92,9 +96,13 @@ export default function IdeaBoxSection() {
         allowContact: true,
         website: "",
       });
-      setSuccess("Idea received. Thank you for sharing it!");
+      const msg = "Idea received. Thank you for sharing it!";
+      setSuccess(msg);
+      toast.success(msg, "Idea Submitted");
     } catch {
-      setError("Network error while submitting. Please try again.");
+      const msg = "Network error while submitting. Please try again.";
+      setError(msg);
+      toast.error(msg);
     } finally {
       setSubmitting(false);
     }

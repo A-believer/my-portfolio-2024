@@ -1,19 +1,21 @@
 import "./globals.css";
-import { DM_Sans, Space_Grotesk, JetBrains_Mono } from "next/font/google";
+import { Bricolage_Grotesque, Nunito, JetBrains_Mono } from "next/font/google";
 import { ThemeProvider } from "../context/ThemeContext";
+import { ToastProvider } from "../context/ToastContext";
 import AppShell from "../components/AppShell";
+import { SITE_NAME, SITE_URL, TWITTER_HANDLE } from "../lib/site";
 
-const dmSans = DM_Sans({
+const nunito = Nunito({
   subsets: ["latin"],
-  weight: ["400", "500", "600"],
-  variable: "--font-dm-sans",
+  weight: ["400", "500", "600", "700"],
+  variable: "--font-nunito",
   display: "swap",
 });
 
-const spaceGrotesk = Space_Grotesk({
+const bricolage = Bricolage_Grotesque({
   subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
-  variable: "--font-space-grotesk",
+  weight: ["500", "600", "700"],
+  variable: "--font-bricolage",
   display: "swap",
 });
 
@@ -25,17 +27,58 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata = {
-  title: "David Abolade — Software Developer",
+  metadataBase: new URL(SITE_URL),
+  title: {
+    default: `${SITE_NAME} — Full-Stack Software Developer`,
+    template: `%s — ${SITE_NAME}`,
+  },
   description:
-    "Personal portfolio of David Abolade. Full-stack software developer building SaaS, healthcare, and web applications.",
-  icons: {
-    icon: "/logo.svg",
+    "Full-stack software developer based in Lagos, Nigeria building SaaS platforms, healthcare software, commerce backends, and web applications.",
+  applicationName: SITE_NAME,
+  authors: [{ name: SITE_NAME, url: "https://github.com/A-believer" }],
+  creator: SITE_NAME,
+  publisher: SITE_NAME,
+  keywords: [
+    "David Abolade",
+    "Full-Stack Software Developer",
+    "Product Builder",
+    "Next.js",
+    "React",
+    "TypeScript",
+    "Laravel",
+    "NestJS",
+    "SaaS",
+    "Nigeria",
+  ],
+  openGraph: {
+    title: `${SITE_NAME} — Full-Stack Software Developer`,
+    description:
+      "Full-stack software developer based in Lagos, Nigeria building SaaS platforms, healthcare software, commerce backends, and web applications.",
+    url: "/",
+    siteName: SITE_NAME,
+    type: "website",
+    locale: "en_US",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: `${SITE_NAME} — Full-Stack Software Developer`,
+    description:
+      "Full-stack software developer based in Lagos, Nigeria building SaaS platforms, healthcare software, commerce backends, and web applications.",
+    creator: TWITTER_HANDLE,
+  },
+  robots: {
+    index: true,
+    follow: true,
   },
 };
 
 export const viewport = {
   width: "device-width",
   initialScale: 1,
+  themeColor: [
+    { media: "(prefers-color-scheme: dark)", color: "#111111" },
+    { media: "(prefers-color-scheme: light)", color: "#FAF9F6" },
+  ],
 };
 
 export default function RootLayout({ children }) {
@@ -43,7 +86,7 @@ export default function RootLayout({ children }) {
     <html
       lang="en"
       suppressHydrationWarning
-      className={`${dmSans.variable} ${spaceGrotesk.variable} ${jetbrainsMono.variable}`}
+      className={`${nunito.variable} ${bricolage.variable} ${jetbrainsMono.variable}`}
     >
       <head>
         <script
@@ -63,7 +106,9 @@ export default function RootLayout({ children }) {
       </head>
       <body>
         <ThemeProvider>
-          <AppShell>{children}</AppShell>
+          <ToastProvider>
+            <AppShell>{children}</AppShell>
+          </ToastProvider>
         </ThemeProvider>
       </body>
     </html>

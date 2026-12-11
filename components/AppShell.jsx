@@ -3,8 +3,11 @@
 import { useEffect, useRef } from "react";
 import gsap from "gsap";
 import HeaderComp from "./HeaderComp";
+import BottomDock from "./BottomDock";
+import ToastViewport from "./ToastViewport";
 import TecnoBackdrop from "./TecnoBackdrop";
 import PageTransition from "./PageTransition";
+import GimmickManager from "./GimmickManager";
 import { useTheme } from "../context/ThemeContext";
 
 const PULSE_COLORS = {
@@ -20,8 +23,8 @@ export default function AppShell({ children }) {
   useEffect(() => {
     if (!transitionKey || !pulseRef.current) return;
 
-    const x = transitionOrigin?.x ?? Math.round(window.innerWidth - 48);
-    const y = transitionOrigin?.y ?? 28;
+    const x = transitionOrigin?.x ?? Math.round(window.innerWidth - 56);
+    const y = transitionOrigin?.y ?? Math.round(window.innerHeight - 32);
     const el = pulseRef.current;
 
     const ctx = gsap.context(() => {
@@ -56,10 +59,14 @@ export default function AppShell({ children }) {
       />
 
       <HeaderComp />
+      <ToastViewport />
+      <GimmickManager />
 
-      <main className="relative z-10 max-w-[680px] mx-auto px-5 sm:px-6 pt-24 pb-16">
+      <main className="relative z-10 max-w-[680px] mx-auto px-5 sm:px-6 pt-24 pb-24">
         <PageTransition>{children}</PageTransition>
       </main>
+
+      <BottomDock />
     </div>
   );
 }

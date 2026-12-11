@@ -3,8 +3,6 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { motion } from "framer-motion";
-import VisitorClock from "./VisitorClock";
-import ThemeSwitcher from "./ThemeSwitcher";
 
 const NAV_TABS = [
   { href: "/", label: "About" },
@@ -19,9 +17,9 @@ export default function HeaderComp() {
 
   return (
     <header className="fixed top-0 inset-x-0 z-50 border-b border-hairline header-surface">
-      <div className="max-w-[680px] mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-2">
+      <div className="max-w-[680px] mx-auto px-4 sm:px-6 h-14 flex items-center justify-center">
         <nav aria-label="Primary navigation" className="overflow-x-auto no-scrollbar">
-          <ul className="flex items-center gap-1 sm:gap-1.5 text-xs">
+          <ul className="flex items-center justify-center gap-1 sm:gap-2 text-xs">
             {NAV_TABS.map((tab) => {
               const isActive =
                 tab.href === "/"
@@ -32,7 +30,7 @@ export default function HeaderComp() {
                 <li key={tab.href} className="relative shrink-0">
                   <Link
                     href={tab.href}
-                    className={`relative z-10 inline-block px-2.5 py-1 rounded-md transition-colors ${
+                    className={`relative z-10 inline-block px-2.5 sm:px-3 py-1 rounded-md transition-colors ${
                       isActive
                         ? "text-textI font-medium"
                         : "text-textII hover:text-textI"
@@ -52,13 +50,6 @@ export default function HeaderComp() {
             })}
           </ul>
         </nav>
-
-        <div className="flex items-center gap-2.5 shrink-0">
-          <div className="hidden xs:block sm:block">
-            <VisitorClock compact />
-          </div>
-          <ThemeSwitcher />
-        </div>
       </div>
     </header>
   );

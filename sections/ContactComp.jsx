@@ -7,9 +7,11 @@ import {
   ClipboardDocumentCheckIcon,
 } from "@heroicons/react/24/outline";
 import { PROFILE } from "../data/portfolio";
+import { useToast } from "../context/ToastContext";
 
 export default function ContactComp() {
   const rootRef = useRef(null);
+  const { toast } = useToast();
   const [copied, setCopied] = useState(false);
   const [form, setForm] = useState({
     name: "",
@@ -43,6 +45,7 @@ export default function ContactComp() {
     if (!navigator?.clipboard) return;
     navigator.clipboard.writeText(PROFILE.email);
     setCopied(true);
+    toast.success("Email copied to clipboard.");
     setTimeout(() => setCopied(false), 2000);
   };
 
@@ -60,14 +63,20 @@ export default function ContactComp() {
       });
       const data = await res.json();
       if (!res.ok) {
-        setError(data.error || "Could not send your message.");
+        const msg = data.error || "Could not send your message.";
+        setError(msg);
+        toast.error(msg);
         return;
       }
 
       setForm({ name: "", email: "", subject: "", message: "", website: "" });
-      setSuccess("Message sent! I'll get back to you soon.");
+      const msg = "Message sent! I'll get back to you soon.";
+      setSuccess(msg);
+      toast.success(msg, "Message Sent");
     } catch {
-      setError("Network error while sending. Please try again.");
+      const msg = "Network error while sending. Please try again.";
+      setError(msg);
+      toast.error(msg);
     } finally {
       setSubmitting(false);
     }

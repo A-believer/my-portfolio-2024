@@ -3,7 +3,12 @@
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import gsap from "gsap";
-import { SunIcon, MoonIcon, BoltIcon } from "@heroicons/react/24/outline";
+import {
+  SunIcon,
+  MoonIcon,
+  BoltIcon,
+  CheckIcon,
+} from "@heroicons/react/24/outline";
 import { useTheme } from "../context/ThemeContext";
 
 const THEME_OPTIONS = [
@@ -14,21 +19,21 @@ const THEME_OPTIONS = [
 
 export default function ThemeSwitcher() {
   const { theme, setTheme, mounted } = useTheme();
-  const [expanded, setExpanded] = useState(false);
+  const [open, setOpen] = useState(false);
   const containerRef = useRef(null);
   const itemsRef = useRef([]);
 
   useEffect(() => {
-    if (!expanded) return;
+    if (!open) return;
 
     const handleOutside = (e) => {
       if (containerRef.current && !containerRef.current.contains(e.target)) {
-        setExpanded(false);
+        setOpen(false);
       }
     };
 
     const handleEsc = (e) => {
-      if (e.key === "Escape") setExpanded(false);
+      if (e.key === "Escape") setOpen(false);
     };
 
     document.addEventListener("mousedown", handleOutside);
@@ -37,30 +42,29 @@ export default function ThemeSwitcher() {
       document.removeEventListener("mousedown", handleOutside);
       document.removeEventListener("keydown", handleEsc);
     };
-  }, [expanded]);
+  }, [open]);
 
   useEffect(() => {
-    if (!expanded) return;
+    if (!open) return;
     const validItems = itemsRef.current.filter(Boolean);
     if (validItems.length === 0) return;
 
     const ctx = gsap.context(() => {
       gsap.fromTo(
         validItems,
-        { opacity: 0, scale: 0.78, x: 8 },
+        { opacity: 0, y: 6 },
         {
           opacity: 1,
-          scale: 1,
-          x: 0,
-          duration: 0.28,
-          stagger: 0.045,
-          ease: "back.out(1.6)",
+          y: 0,
+          duration: 0.2,
+          stagger: 0.04,
+          ease: "power2.out",
         }
       );
     }, containerRef);
 
     return () => ctx.revert();
-  }, [expanded]);
+  }, [open]);
 
   const currentOption =
     THEME_OPTIONS.find((opt) => opt.id === theme) || THEME_OPTIONS[0];
@@ -73,71 +77,64 @@ export default function ThemeSwitcher() {
       y: Math.round(rect.top + rect.height / 2),
     };
     setTheme(nextId, origin);
-    setExpanded(false);
+    setOpen(false);
   };
 
   return (
-    <div ref={containerRef} className="relative flex items-center">
-      <motion.div
-        layout
-        transition={{ type: "spring", stiffness: 460, damping: 32 }}
-        className="flex items-center rounded-full border border-border bg-bg-secondary/90 p-0.5 shadow-sm overflow-hidden"
+    <div ref={containerRef} className="relative">
+      <button
+        type="button"
+        onClick={() => setOpen((prev) => !prev)}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={`Theme: ${mounted ? currentOption.label : "Dark"}. Toggle theme menu`}
+        title={`Theme: ${mounted ? currentOption.label : "Dark"}`}
+        className="flex items-center justify-center p-1.5 rounded-full text-textI hover:bg-accent-muted transition-colors cursor-pointer"
       >
-        <AnimatePresence mode="popLayout" initial={false}>
-          {!expanded ? (
-            <motion.button
-              key="collapsed-trigger"
-              type="button"
-              layout
-              initial={{ opacity: 0, scale: 0.85 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.85 }}
-              transition={{ duration: 0.16 }}
-              onClick={() => setExpanded(true)}
-              aria-label={`Theme: ${currentOption.label}. Click to switch theme`}
-              title={`Theme: ${currentOption.label}`}
-              className="flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs text-textI hover:bg-accent-muted transition-colors cursor-pointer"
-            >
-              <ActiveIcon className="w-3.5 h-3.5 text-accent" />
-              <span className="hidden sm:inline font-mono text-[11px]">
-                {mounted ? currentOption.label : "Dark"}
-              </span>
-            </motion.button>
-          ) : (
-            <motion.div
-              key="expanded-options"
-              layout
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.16 }}
-              className="flex items-center gap-0.5"
-            >
-              {THEME_OPTIONS.map((opt, idx) => {
-                const Icon = opt.Icon;
-                const isActive = theme === opt.id;
-                return (
-                  <button
-                    key={opt.id}
-                    ref={(el) => {
-                      itemsRef.current[idx] = el;
-                    }}
-                    type="button"
-                    onClick={(e) => handleSelect(opt.id, e)}
-                    aria-pressed={isActive}
-                    className={`flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-mono transition-colors cursor-pointer ${
-                      isActive ? "pill-active" : "text-textII hover:text-textI"
-                    }`}
-                  >
+        <ActiveIcon className="w-4 h-4 text-accent shrink-0" />
+      </button>
+
+      <AnimatePresence>
+        {open && (
+          <motion.div
+            role="menu"
+            aria-label="Theme selector"
+            initial={{ opacity: 0, y: 6, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 6, scale: 0.96 }}
+            transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+            className="absolute right-0 bottom-full mb-2.5 w-36 rounded-xl border border-border-strong bg-bg-secondary shadow-xl p-1 z-50 tecno-surface"
+          >
+            {THEME_OPTIONS.map((opt, idx) => {
+              const Icon = opt.Icon;
+              const isActive = theme === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  ref={(el) => {
+                    itemsRef.current[idx] = el;
+                  }}
+                  role="menuitemradio"
+                  aria-checked={isActive}
+                  type="button"
+                  onClick={(e) => handleSelect(opt.id, e)}
+                  className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs font-mono transition-colors cursor-pointer ${
+                    isActive
+                      ? "pill-active"
+                      : "text-textII hover:text-textI hover:bg-bg-tertiary"
+                  }`}
+                >
+                  <span className="flex items-center gap-2">
                     <Icon className="w-3.5 h-3.5 shrink-0" />
                     <span>{opt.label}</span>
-                  </button>
-                );
-              })}
-            </motion.div>
-          )}
-        </AnimatePresence>
-      </motion.div>
+                  </span>
+                  {isActive && <CheckIcon className="w-3.5 h-3.5 shrink-0" />}
+                </button>
+              );
+            })}
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

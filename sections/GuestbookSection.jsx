@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import gsap from "gsap";
+import { useToast } from "../context/ToastContext";
 
 function formatEntryDate(value) {
   try {
@@ -18,6 +19,7 @@ function formatEntryDate(value) {
 
 export default function GuestbookSection() {
   const rootRef = useRef(null);
+  const { toast } = useToast();
   const [entries, setEntries] = useState([]);
   const [loading, setLoading] = useState(true);
   const [form, setForm] = useState({
@@ -73,7 +75,9 @@ export default function GuestbookSection() {
       });
       const data = await res.json();
       if (!res.ok) {
-        setError(data.error || "Could not sign the guestbook.");
+        const msg = data.error || "Could not sign the guestbook.";
+        setError(msg);
+        toast.error(msg);
         return;
       }
 
@@ -81,9 +85,13 @@ export default function GuestbookSection() {
         setEntries((prev) => [data.entry, ...prev]);
       }
       setForm({ name: "", email: "", comment: "", website: "" });
-      setSuccess("Signed! Thanks for visiting.");
+      const msg = "Signed! Thanks for visiting.";
+      setSuccess(msg);
+      toast.success(msg, "Guestbook");
     } catch {
-      setError("Network error while signing. Please try again.");
+      const msg = "Network error while signing. Please try again.";
+      setError(msg);
+      toast.error(msg);
     } finally {
       setSubmitting(false);
     }

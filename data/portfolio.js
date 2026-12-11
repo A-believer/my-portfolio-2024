@@ -46,40 +46,56 @@ export const SOCIAL_LINKS = [
   },
 ];
 
+// `invertOnDark`: logo is dark-on-transparent, so it is inverted on dark/tecno tiles.
 export const PROJECTS = [
   {
     id: "cerium6",
     name: "Cerium6",
-    liveUrl: null,
+    logo: "/logos/cerium6.png",
+    invertOnDark: false,
+    liveUrl: "https://cerium6.com",
     summary:
-      "Multi-tenant laboratory management and reporting SaaS for clinical diagnostic centers—automating lab certificates, digital verification, and workspace administration.",
+      "Multi-tenant lab management and reporting SaaS for diagnostic centers—automating lab certificates, verification, and workspace admin.",
+    tech: ["Next.js", "React", "TypeScript", "Vite", "Firebase", "Redux Toolkit", "TanStack Query", "Radix UI", "React-PDF", "Tailwind CSS"],
   },
   {
     id: "premium-expert-services",
     name: "Premium Expert Services (Expets)",
+    logo: "/logos/expets.png",
+    invertOnDark: false,
     liveUrl: "https://www.expets.co.uk",
     summary:
-      "Nationwide UK commercial, industrial, and CQC-compliant healthcare cleaning platform with service quotes, automated documentation, and operations management.",
+      "UK-wide commercial and CQC-compliant healthcare cleaning platform with quotes, automated documents, and operations management.",
+    tech: ["Next.js", "React", "TypeScript", "Tailwind CSS", "shadcn/ui", "Framer Motion", "Laravel", "PHP", "DomPDF", "Vite"],
   },
   {
     id: "curalevia-health",
     name: "Curalevia Health",
+    logo: "/logos/curalevia.png",
+    invertOnDark: false,
     liveUrl: "https://curaleviahealth.com",
     summary:
-      "Healthcare delivery and wellness platform connecting patients, clinical triage teams, and accredited vendors for appointments, wellness assessments, and care commerce.",
+      "Healthcare platform connecting patients, clinical teams, and vendors for appointments, wellness assessments, and care commerce.",
+    tech: ["Next.js", "React", "TypeScript", "Redux Toolkit", "Tailwind CSS", "Framer Motion", "NestJS", "Prisma", "PostgreSQL (Neon)", "Swagger"],
   },
   {
     id: "dudurewa",
     name: "Dudurewa's Kitchen",
-    liveUrl: null,
+    logo: "/logos/dudurewa.png",
+    invertOnDark: true,
+    liveUrl: "https://dudurewas-kitchen-frontend.vercel.app",
     summary:
-      "Food ordering and kitchen operations system combining an online storefront, order and inventory management backend, and automated WhatsApp ordering.",
+      "Food ordering system with an online storefront, order and inventory backend, and automated WhatsApp ordering.",
+    tech: ["Next.js", "TypeScript", "Tailwind CSS", "Laravel", "PHP", "Sanctum", "Node.js", "Express", "PostgreSQL", "Redis"],
   },
   {
     id: "hernexcube",
     name: "Hernex Cube",
+    logo: "/logos/hernexcube.png",
+    invertOnDark: false,
     liveUrl: "https://hernexcube.com",
     summary:
-      "Performance marketing agency platform built for paid acquisition, SEO, conversion audits, and client onboarding.",
+      "Performance marketing agency site built for paid ads, SEO, growth audits, and client onboarding.",
+    tech: ["Next.js", "React", "TypeScript", "Tailwind CSS", "Radix UI", "Framer Motion", "React Hook Form", "Zod"],
   },
 ];

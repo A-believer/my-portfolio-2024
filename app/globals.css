@@ -1,8 +1,8 @@
 @import "tailwindcss";
 
 @theme {
-  --font-sans: var(--font-dm-sans), -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --font-display: var(--font-space-grotesk), -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-sans: var(--font-nunito), -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-display: var(--font-bricolage), -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-mono: var(--font-jetbrains-mono), ui-monospace, SFMono-Regular, monospace;
 }
 
@@ -87,7 +87,7 @@ html {
 
 body {
   font-family: var(--font-sans);
-  font-size: 13.5px;
+  font-size: 14px;
   line-height: 1.65;
   background-color: var(--bg);
   color: var(--textI);
@@ -176,7 +176,7 @@ body {
   color: var(--btn-text);
 }
 
-/* Fixed header glass surface */
+/* Fixed header & dock glass surface */
 .header-surface {
   background-color: var(--header-bg);
   backdrop-filter: blur(14px);
@@ -185,6 +185,52 @@ body {
 
 [data-theme="tecno"] .header-surface {
   box-shadow: 0 1px 20px rgba(0, 240, 255, 0.12);
+}
+
+/* Project logo tiles & theme-matching filters */
+.logo-tile {
+  background-color: var(--bg-secondary);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  transition: background-color 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease;
+}
+
+[data-theme="light"] .logo-tile {
+  background-color: #FFFFFF;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+}
+
+[data-theme="tecno"] .logo-tile {
+  background: linear-gradient(145deg, rgba(11, 13, 26, 0.95), rgba(18, 22, 42, 0.85));
+  border-color: rgba(0, 240, 255, 0.35);
+  box-shadow: 0 0 14px rgba(0, 240, 255, 0.12);
+}
+
+[data-theme="dark"] .logo-invert-dark {
+  filter: invert(1) hue-rotate(180deg) brightness(1.08);
+}
+
+[data-theme="light"] .logo-invert-dark {
+  filter: none;
+}
+
+[data-theme="tecno"] .logo-tile img {
+  filter: drop-shadow(0 0 5px rgba(0, 240, 255, 0.25));
+}
+
+[data-theme="tecno"] .logo-tile img.logo-invert-dark {
+  filter: invert(1) hue-rotate(180deg) brightness(1.08) drop-shadow(0 0 5px rgba(0, 240, 255, 0.3));
+}
+
+/* Project tech chips */
+.tech-chip {
+  background-color: var(--pill-bg);
+  color: var(--textII);
+  border-color: var(--border);
+}
+
+[data-theme="tecno"] .tech-chip {
+  border-color: rgba(0, 240, 255, 0.28);
+  color: #A6D8FF;
 }
 
 /* Guaranteed-contrast primary button across Dark, Light, and Tecno */
@@ -299,6 +345,16 @@ button:focus-visible,
 a:focus-visible {
   outline: 2px solid var(--border-strong);
   outline-offset: 2px;
+}
+
+/* Hide scrollbars utility */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
 }
 
 /* Scrollbar */
