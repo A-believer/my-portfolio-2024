@@ -17,11 +17,17 @@ function formatEntryDate(value) {
   }
 }
 
-export default function GuestbookSection() {
+export default function GuestbookSection({
+  initialEntries = [],
+  initialLoadError = "",
+}) {
   const rootRef = useRef(null);
   const { toast } = useToast();
-  const [entries, setEntries] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [entries, setEntries] = useState(initialEntries);
+  const [loading, setLoading] = useState(
+    initialEntries.length === 0 && !initialLoadError
+  );
+  const [loadError, setLoadError] = useState(initialLoadError);
   const [form, setForm] = useState({
     name: "",
     email: "",
@@ -50,15 +56,38 @@ export default function GuestbookSection() {
   }, []);
 
   useEffect(() => {
-    fetch("/api/guestbook")
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
+    let active = true;
+
+    fetch("/api/guestbook", { cache: "no-store" })
+      .then(async (res) => {
+        const data = await res.json().catch(() => null);
+        if (!active) return;
+
+        if (!res.ok) {
+          setLoadError(
+            data?.error || "Unable to load guestbook entries right now."
+          );
+          return;
+        }
+
         if (Array.isArray(data?.entries)) {
           setEntries(data.entries);
+          setLoadError("");
         }
       })
-      .catch(() => {})
-      .finally(() => setLoading(false));
+      .catch(() => {
+        if (!active) return;
+        if (entries.length === 0) {
+          setLoadError("Unable to load guestbook entries right now.");
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
   }, []);
 
   const handleSubmit = async (e) => {
@@ -82,8 +111,12 @@ export default function GuestbookSection() {
       }
 
       if (data.entry) {
-        setEntries((prev) => [data.entry, ...prev]);
+        setEntries((prev) => [
+          data.entry,
+          ...prev.filter((item) => item.id !== data.entry.id),
+        ]);
       }
+      setLoadError("");
       setForm({ name: "", email: "", comment: "", website: "" });
       const msg = "Signed! Thanks for visiting.";
       setSuccess(msg);
@@ -207,9 +240,24 @@ export default function GuestbookSection() {
         </button>
       </form>
 
-      <div data-gb-animate className="space-y-2">
+      <div data-gb-animate className="space-y-3">
+        <div className="flex items-center justify-between border-b border-hairline pb-1.5">
+          <h2 className="font-mono text-xs text-textIII uppercase tracking-wider">
+            Signatures
+          </h2>
+          {!loading && !loadError && (
+            <span className="font-mono text-[11px] text-textIII">
+              {entries.length}
+            </span>
+          )}
+        </div>
+
         {loading ? (
           <p className="text-xs font-mono text-textIII">Loading entries...</p>
+        ) : loadError ? (
+          <p className="text-xs font-mono text-red-400" role="alert">
+            {loadError}
+          </p>
         ) : entries.length === 0 ? (
           <p className="text-xs text-textIII">No signatures yet.</p>
         ) : (
@@ -225,7 +273,9 @@ export default function GuestbookSection() {
                 <p className="text-textI leading-relaxed">{entry.comment}</p>
                 <p className="font-mono text-[11px] text-textIII">
                   {entry.name}
-                  {entry.created_at ? ` · ${formatEntryDate(entry.created_at)}` : ""}
+                  {entry.created_at
+                    ? ` · ${formatEntryDate(entry.created_at)}`
+                    : ""}
                 </p>
               </motion.li>
             ))}

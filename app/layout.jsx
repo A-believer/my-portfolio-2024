@@ -3,6 +3,7 @@ import { Bricolage_Grotesque, Nunito, JetBrains_Mono } from "next/font/google";
 import { ThemeProvider } from "../context/ThemeContext";
 import { ToastProvider } from "../context/ToastContext";
 import AppShell from "../components/AppShell";
+import FirebaseAnalytics from "../components/FirebaseAnalytics";
 import { SITE_NAME, SITE_URL, TWITTER_HANDLE } from "../lib/site";
 
 const nunito = Nunito({
@@ -105,6 +106,7 @@ export default function RootLayout({ children }) {
         />
       </head>
       <body>
+        <FirebaseAnalytics />
         <ThemeProvider>
           <ToastProvider>
             <AppShell>{children}</AppShell>

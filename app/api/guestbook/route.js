@@ -1,17 +1,35 @@
 import { NextResponse } from "next/server";
-import { createGuestbookEntry, listGuestbookEntries } from "../../../lib/db";
-import { escapeHtml, sendNotificationEmail } from "../../../lib/mailer";
+import {
+  createGuestbookEntry,
+  listGuestbookEntries,
+  StorageConfigError,
+} from "../../../lib/db";
+import {
+  assertMailConfigured,
+  escapeHtml,
+  MailConfigError,
+  sendNotificationEmail,
+} from "../../../lib/mailer";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export async function GET() {
   try {
-    const { entries, storage } = await listGuestbookEntries(50);
+    const { entries, storage } = await listGuestbookEntries(100);
     return NextResponse.json(
       { entries, count: entries.length, storage },
-      { status: 200 }
+      {
+        status: 200,
+        headers: { "Cache-Control": "no-store, max-age=0" },
+      }
     );
   } catch (error) {
+    if (error instanceof StorageConfigError) {
+      return NextResponse.json({ error: error.message }, { status: 503 });
+    }
     console.error("[api/guestbook GET]", error);
     return NextResponse.json(
       { error: "Unable to load guestbook entries right now." },
@@ -53,15 +71,16 @@ export async function POST(request) {
       );
     }
 
+    assertMailConfigured();
+
     const { entry, storage } = await createGuestbookEntry({
       name,
       email,
       comment,
     });
 
-    let emailSent = false;
     try {
-      const mailResult = await sendNotificationEmail({
+      await sendNotificationEmail({
         subject: `[Portfolio Guestbook] New signature from ${name}`,
         replyTo: email,
         text: [
@@ -84,13 +103,28 @@ export async function POST(request) {
           </div>
         `,
       });
-      emailSent = Boolean(mailResult?.sent);
     } catch (mailError) {
+      if (mailError instanceof MailConfigError) {
+        return NextResponse.json({ error: mailError.message }, { status: 503 });
+      }
       console.error("[api/guestbook mail]", mailError);
+      return NextResponse.json(
+        {
+          error:
+            "Failed to send email via Gmail SMTP. Please check SMTP configuration or try again later.",
+        },
+        { status: 502 }
+      );
     }
 
-    return NextResponse.json({ entry, storage, emailSent }, { status: 201 });
+    return NextResponse.json(
+      { entry, storage, emailSent: true },
+      { status: 201 }
+    );
   } catch (error) {
+    if (error instanceof MailConfigError || error instanceof StorageConfigError) {
+      return NextResponse.json({ error: error.message }, { status: 503 });
+    }
     console.error("[api/guestbook POST]", error);
     return NextResponse.json(
       { error: "Unable to sign the guestbook right now." },

@@ -2,7 +2,7 @@ export const PROFILE = {
   name: "David Abolade",
   handle: "A-believer",
   location: "Lagos, Nigeria",
-  email: "davidabolade29@gmail.com",
+  email: "a.believer001@gmail.com",
   notificationEmail: "a.believer001@gmail.com",
   githubUrl: "https://github.com/A-believer",
   resumePath: "/David_Abolade_Resume.pdf",
@@ -12,8 +12,8 @@ export const SOCIAL_LINKS = [
   {
     id: "email",
     label: "Email",
-    value: "davidabolade29@gmail.com",
-    href: "mailto:davidabolade29@gmail.com",
+    value: "a.believer001@gmail.com",
+    href: "mailto:a.believer001@gmail.com",
     external: false,
   },
   {

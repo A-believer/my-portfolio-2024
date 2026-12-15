@@ -1,6 +1,18 @@
 import { NextResponse } from "next/server";
-import { createIdeaSubmission, getIdeaStats } from "../../../lib/db";
-import { escapeHtml, sendNotificationEmail } from "../../../lib/mailer";
+import {
+  createIdeaSubmission,
+  getIdeaStats,
+  StorageConfigError,
+} from "../../../lib/db";
+import {
+  assertMailConfigured,
+  escapeHtml,
+  MailConfigError,
+  sendNotificationEmail,
+} from "../../../lib/mailer";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const VALID_CATEGORIES = new Set(["game", "software", "tool", "app", "other"]);
@@ -8,8 +20,14 @@ const VALID_CATEGORIES = new Set(["game", "software", "tool", "app", "other"]);
 export async function GET() {
   try {
     const stats = await getIdeaStats();
-    return NextResponse.json(stats, { status: 200 });
+    return NextResponse.json(stats, {
+      status: 200,
+      headers: { "Cache-Control": "no-store, max-age=0" },
+    });
   } catch (error) {
+    if (error instanceof StorageConfigError) {
+      return NextResponse.json({ error: error.message }, { status: 503 });
+    }
     console.error("[api/ideas GET]", error);
     return NextResponse.json(
       { error: "Unable to load idea stats." },
@@ -87,19 +105,31 @@ export async function POST(request) {
       );
     }
 
-    const result = await createIdeaSubmission({
-      category: resolvedCategory,
-      title,
-      idea,
-      name,
-      email,
-      phone,
-      allowContact,
-    });
+    assertMailConfigured();
 
-    let emailSent = false;
+    let result = { id: null, totalSubmitted: null, storage: "none" };
     try {
-      const mailResult = await sendNotificationEmail({
+      result = await createIdeaSubmission({
+        category: resolvedCategory,
+        title,
+        idea,
+        name,
+        email,
+        phone,
+        allowContact,
+      });
+    } catch (storageError) {
+      if (storageError instanceof StorageConfigError) {
+        console.warn("[api/ideas storage]", storageError.message);
+      } else {
+        throw storageError;
+      }
+    }
+
+    const headingSuffix = result.id ? ` (#${result.id})` : "";
+
+    try {
+      await sendNotificationEmail({
         subject: `[Portfolio Ideas] (${resolvedCategory}) ${title} — by ${name}`,
         replyTo: email,
         text: [
@@ -117,7 +147,7 @@ export async function POST(request) {
         ].join("\n"),
         html: `
           <div style="font-family: sans-serif; line-height: 1.6; color: #18181b;">
-            <h2 style="margin: 0 0 12px;">New Idea Submission (#${result.id})</h2>
+            <h2 style="margin: 0 0 12px;">New Idea Submission${escapeHtml(headingSuffix)}</h2>
             <p><strong>Type:</strong> ${escapeHtml(resolvedCategory)}</p>
             <p><strong>Title:</strong> ${escapeHtml(title)}</p>
             <p><strong>Submitted By:</strong> ${escapeHtml(name)}</p>
@@ -131,9 +161,18 @@ export async function POST(request) {
           </div>
         `,
       });
-      emailSent = Boolean(mailResult?.sent);
     } catch (mailError) {
+      if (mailError instanceof MailConfigError) {
+        return NextResponse.json({ error: mailError.message }, { status: 503 });
+      }
       console.error("[api/ideas mail]", mailError);
+      return NextResponse.json(
+        {
+          error:
+            "Failed to send email via Gmail SMTP. Please check SMTP configuration or try again later.",
+        },
+        { status: 502 }
+      );
     }
 
     return NextResponse.json(
@@ -142,11 +181,14 @@ export async function POST(request) {
         id: result.id,
         totalSubmitted: result.totalSubmitted,
         storage: result.storage,
-        emailSent,
+        emailSent: true,
       },
       { status: 201 }
     );
   } catch (error) {
+    if (error instanceof MailConfigError) {
+      return NextResponse.json({ error: error.message }, { status: 503 });
+    }
     console.error("[api/ideas POST]", error);
     return NextResponse.json(
       { error: "Unable to submit your idea right now." },

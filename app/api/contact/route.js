@@ -1,6 +1,14 @@
 import { NextResponse } from "next/server";
-import { createContactMessage } from "../../../lib/db";
-import { escapeHtml, sendNotificationEmail } from "../../../lib/mailer";
+import { createContactMessage, StorageConfigError } from "../../../lib/db";
+import {
+  assertMailConfigured,
+  escapeHtml,
+  MailConfigError,
+  sendNotificationEmail,
+} from "../../../lib/mailer";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -45,16 +53,10 @@ export async function POST(request) {
       );
     }
 
-    const { id, storage } = await createContactMessage({
-      name,
-      email,
-      subject,
-      message,
-    });
+    assertMailConfigured();
 
-    let emailSent = false;
     try {
-      const mailResult = await sendNotificationEmail({
+      await sendNotificationEmail({
         subject: subject
           ? `[Portfolio Contact] ${subject} — ${name}`
           : `[Portfolio Contact] New message from ${name}`,
@@ -84,16 +86,47 @@ export async function POST(request) {
           </div>
         `,
       });
-      emailSent = Boolean(mailResult?.sent);
     } catch (mailError) {
+      if (mailError instanceof MailConfigError) {
+        return NextResponse.json({ error: mailError.message }, { status: 503 });
+      }
       console.error("[api/contact mail]", mailError);
+      return NextResponse.json(
+        {
+          error:
+            "Failed to send email via Gmail SMTP. Please check SMTP configuration or try again later.",
+        },
+        { status: 502 }
+      );
+    }
+
+    let id = null;
+    let storage = "none";
+    try {
+      const saved = await createContactMessage({
+        name,
+        email,
+        subject,
+        message,
+      });
+      id = saved.id;
+      storage = saved.storage;
+    } catch (storageError) {
+      if (storageError instanceof StorageConfigError) {
+        console.warn("[api/contact storage]", storageError.message);
+      } else {
+        console.error("[api/contact storage]", storageError);
+      }
     }
 
     return NextResponse.json(
-      { ok: true, id, storage, emailSent },
+      { ok: true, id, storage, emailSent: true },
       { status: 201 }
     );
   } catch (error) {
+    if (error instanceof MailConfigError) {
+      return NextResponse.json({ error: error.message }, { status: 503 });
+    }
     console.error("[api/contact POST]", error);
     return NextResponse.json(
       { error: "Unable to send your message right now." },

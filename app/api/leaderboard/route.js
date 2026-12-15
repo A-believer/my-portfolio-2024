@@ -1,11 +1,27 @@
 import { NextResponse } from "next/server";
-import { createLeaderboardEntry, listLeaderboard } from "../../../lib/db";
+import {
+  createLeaderboardEntry,
+  listLeaderboard,
+  StorageConfigError,
+} from "../../../lib/db";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
 
 export async function GET() {
   try {
     const { entries, storage } = await listLeaderboard(15);
-    return NextResponse.json({ entries, storage }, { status: 200 });
+    return NextResponse.json(
+      { entries, storage },
+      {
+        status: 200,
+        headers: { "Cache-Control": "no-store, max-age=0" },
+      }
+    );
   } catch (error) {
+    if (error instanceof StorageConfigError) {
+      return NextResponse.json({ error: error.message }, { status: 503 });
+    }
     console.error("[api/leaderboard GET]", error);
     return NextResponse.json(
       { error: "Unable to load leaderboard right now." },
@@ -78,6 +94,9 @@ export async function POST(request) {
       { status: 201 }
     );
   } catch (error) {
+    if (error instanceof StorageConfigError) {
+      return NextResponse.json({ error: error.message }, { status: 503 });
+    }
     console.error("[api/leaderboard POST]", error);
     return NextResponse.json(
       { error: "Unable to save score right now." },
