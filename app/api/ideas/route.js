@@ -128,6 +128,7 @@ export async function POST(request) {
 
     const headingSuffix = result.id ? ` (#${result.id})` : "";
 
+    let emailSent = true;
     try {
       await sendNotificationEmail({
         subject: `[Portfolio Ideas] (${resolvedCategory}) ${title} — by ${name}`,
@@ -165,14 +166,17 @@ export async function POST(request) {
       if (mailError instanceof MailConfigError) {
         return NextResponse.json({ error: mailError.message }, { status: 503 });
       }
+      emailSent = false;
       console.error("[api/ideas mail]", mailError);
-      return NextResponse.json(
-        {
-          error:
-            "Failed to send email via Gmail SMTP. Please check SMTP configuration or try again later.",
-        },
-        { status: 502 }
-      );
+      if (!result.id) {
+        return NextResponse.json(
+          {
+            error:
+              "Failed to send email via Gmail SMTP. Please check SMTP configuration or try again later.",
+          },
+          { status: 502 }
+        );
+      }
     }
 
     return NextResponse.json(
@@ -181,7 +185,7 @@ export async function POST(request) {
         id: result.id,
         totalSubmitted: result.totalSubmitted,
         storage: result.storage,
-        emailSent: true,
+        emailSent,
       },
       { status: 201 }
     );

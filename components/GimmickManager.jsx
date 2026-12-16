@@ -54,6 +54,7 @@ export default function GimmickManager() {
       if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
       if (isEditableFocused(e.target)) return;
       if (gameActiveRef.current) return;
+      if (typeof e.key !== "string") return;
 
       const key = e.key.toLowerCase();
       if (key !== "s" && key !== "f") return;
@@ -78,6 +79,7 @@ export default function GimmickManager() {
     };
 
     const onKeyUp = (e) => {
+      if (typeof e.key !== "string") return;
       if (e.key.toLowerCase() === heldKeyRef.current) {
         clearHold();
       }

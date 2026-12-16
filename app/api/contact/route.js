@@ -55,6 +55,26 @@ export async function POST(request) {
 
     assertMailConfigured();
 
+    let id = null;
+    let storage = "none";
+    try {
+      const saved = await createContactMessage({
+        name,
+        email,
+        subject,
+        message,
+      });
+      id = saved.id;
+      storage = saved.storage;
+    } catch (storageError) {
+      if (storageError instanceof StorageConfigError) {
+        console.warn("[api/contact storage]", storageError.message);
+      } else {
+        console.error("[api/contact storage]", storageError);
+      }
+    }
+
+    let emailSent = true;
     try {
       await sendNotificationEmail({
         subject: subject
@@ -90,37 +110,21 @@ export async function POST(request) {
       if (mailError instanceof MailConfigError) {
         return NextResponse.json({ error: mailError.message }, { status: 503 });
       }
+      emailSent = false;
       console.error("[api/contact mail]", mailError);
-      return NextResponse.json(
-        {
-          error:
-            "Failed to send email via Gmail SMTP. Please check SMTP configuration or try again later.",
-        },
-        { status: 502 }
-      );
-    }
-
-    let id = null;
-    let storage = "none";
-    try {
-      const saved = await createContactMessage({
-        name,
-        email,
-        subject,
-        message,
-      });
-      id = saved.id;
-      storage = saved.storage;
-    } catch (storageError) {
-      if (storageError instanceof StorageConfigError) {
-        console.warn("[api/contact storage]", storageError.message);
-      } else {
-        console.error("[api/contact storage]", storageError);
+      if (id === null) {
+        return NextResponse.json(
+          {
+            error:
+              "Failed to send email via Gmail SMTP. Please check SMTP configuration or try again later.",
+          },
+          { status: 502 }
+        );
       }
     }
 
     return NextResponse.json(
-      { ok: true, id, storage, emailSent: true },
+      { ok: true, id, storage, emailSent },
       { status: 201 }
     );
   } catch (error) {

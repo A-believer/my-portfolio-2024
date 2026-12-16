@@ -745,6 +745,7 @@ export default function PageAsteroidsGame({ active, onClose }) {
         return;
       }
       if (pausedRef.current) return;
+      if (typeof e.key !== "string") return;
 
       const k = e.key.toLowerCase();
       if (k === "arrowleft" || k === "a") {
@@ -762,6 +763,7 @@ export default function PageAsteroidsGame({ active, onClose }) {
     };
 
     const onKeyUp = (e) => {
+      if (typeof e.key !== "string") return;
       const k = e.key.toLowerCase();
       if (k === "arrowleft" || k === "a") {
         keysRef.current.left = false;

@@ -79,6 +79,7 @@ export async function POST(request) {
       comment,
     });
 
+    let emailSent = true;
     try {
       await sendNotificationEmail({
         subject: `[Portfolio Guestbook] New signature from ${name}`,
@@ -107,18 +108,12 @@ export async function POST(request) {
       if (mailError instanceof MailConfigError) {
         return NextResponse.json({ error: mailError.message }, { status: 503 });
       }
+      emailSent = false;
       console.error("[api/guestbook mail]", mailError);
-      return NextResponse.json(
-        {
-          error:
-            "Failed to send email via Gmail SMTP. Please check SMTP configuration or try again later.",
-        },
-        { status: 502 }
-      );
     }
 
     return NextResponse.json(
-      { entry, storage, emailSent: true },
+      { entry, storage, emailSent },
       { status: 201 }
     );
   } catch (error) {
