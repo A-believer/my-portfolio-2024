@@ -2,40 +2,51 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
-import { motion } from "framer-motion";
-import { TrophyIcon, XMarkIcon } from "@heroicons/react/24/outline";
 import { useTheme } from "../context/ThemeContext";
 import LeaderboardModal from "./LeaderboardModal";
+import GameHud from "./asteroids/GameHud";
+import {
+  GAME_PALETTES,
+  MAX_LEVEL,
+  MAX_LIVES,
+  PICKUP_TYPES,
+  SPECIAL_WEAPONS,
+  WEAPON_TIERS,
+  getLevelConfig,
+  loadPlayerProfile,
+  savePlayerProfile,
+} from "./asteroids/gameConfig";
+import {
+  blastDomElement,
+  refreshTargetRects,
+  restoreAllDomElements,
+  scanShootableDomTargets,
+} from "./asteroids/domTargets";
+import {
+  drawAsteroid,
+  drawBullet,
+  drawEffects,
+  drawEnemyDrone,
+  drawPickup,
+  drawSpaceship,
+} from "./asteroids/renderer";
 
-const GAME_PALETTES = {
-  dark: {
-    ship: "#EDEDED",
-    thrust: "#F59E0B",
-    bolt: "#34D399",
-    asteroid: "#A1A1AA",
-    domExplosion: ["#EDEDED", "#F59E0B", "#34D399"],
-    rockExplosion: ["#EDEDED", "#A1A1AA", "#FCD34D"],
-  },
-  light: {
-    ship: "#18181B",
-    thrust: "#EA580C",
-    bolt: "#059669",
-    asteroid: "#52525B",
-    domExplosion: ["#18181B", "#EA580C", "#059669"],
-    rockExplosion: ["#18181B", "#52525B", "#D97706"],
-  },
-  tecno: {
-    ship: "#00F0FF",
-    thrust: "#FF2A85",
-    bolt: "#CCFF00",
-    asteroid: "#00F0FF",
-    domExplosion: ["#00F0FF", "#CCFF00", "#FF2A85"],
-    rockExplosion: ["#00F0FF", "#FF2A85", "#CCFF00"],
-  },
-};
+let entitySeq = 1;
+function nextEntityId() {
+  entitySeq += 1;
+  return entitySeq;
+}
 
-function createAsteroid(width, height, size = "large", x = null, y = null, wave = 1) {
-  const radius = size === "large" ? 30 : size === "medium" ? 18 : 10;
+function createAsteroid(
+  width,
+  height,
+  size = "large",
+  x = null,
+  y = null,
+  levelConfig = getLevelConfig(1),
+  isBoss = false
+) {
+  const radius = isBoss ? 50 : size === "large" ? 30 : size === "medium" ? 18 : 10;
   let ax = x;
   let ay = y;
 
@@ -56,22 +67,86 @@ function createAsteroid(width, height, size = "large", x = null, y = null, wave 
     }
   }
 
-  const speedBase = (size === "large" ? 1.15 : size === "medium" ? 1.75 : 2.35) + (wave - 1) * 0.16;
+  const baseSizeSpeed = isBoss
+    ? 0.95
+    : size === "large"
+    ? 1.1
+    : size === "medium"
+    ? 1.65
+    : 2.25;
+  const speed = baseSizeSpeed * levelConfig.speedMult;
   const dir = Math.random() * Math.PI * 2;
-  const vertices = 8 + Math.floor(Math.random() * 4);
-  const offsets = Array.from({ length: vertices }, () => 0.72 + Math.random() * 0.48);
+  const vertices = isBoss ? 12 : 8 + Math.floor(Math.random() * 4);
+  const offsets = Array.from({ length: vertices }, () =>
+    isBoss ? 0.84 + Math.random() * 0.28 : 0.72 + Math.random() * 0.48
+  );
+
+  let maxHp = 1;
+  if (isBoss) {
+    maxHp = levelConfig.bossHp;
+  } else if (size !== "small" && Math.random() < levelConfig.armoredChance) {
+    maxHp = 2 + Math.floor(Math.random() * Math.max(1, levelConfig.maxArmorHp - 1));
+  }
 
   return {
+    id: nextEntityId(),
     x: ax,
     y: ay,
-    vx: Math.cos(dir) * speedBase,
-    vy: Math.sin(dir) * speedBase,
+    vx: Math.cos(dir) * speed,
+    vy: Math.sin(dir) * speed,
     radius,
     size,
+    isBoss,
+    bossLabel: isBoss
+      ? levelConfig.level === MAX_LEVEL
+        ? "OMEGA CORE"
+        : `BOSS LV ${levelConfig.level}`
+      : "",
+    hp: maxHp,
+    maxHp,
     angle: Math.random() * Math.PI * 2,
-    spin: (Math.random() - 0.5) * 0.03,
+    spin: (Math.random() - 0.5) * (isBoss ? 0.015 : 0.03),
     offsets,
   };
+}
+
+function createEnemyDrone(width, height, levelConfig, now) {
+  const fromLeft = Math.random() < 0.5;
+  const x = fromLeft ? -24 : width + 24;
+  const y = 90 + Math.random() * Math.max(120, height - 200);
+  const hp = levelConfig.level >= 55 ? 3 : levelConfig.level >= 25 ? 2 : 1;
+  return {
+    id: nextEntityId(),
+    x,
+    y,
+    vx: (fromLeft ? 1 : -1) * (1.2 + Math.min(1.5, levelConfig.level * 0.015)),
+    vy: (Math.random() - 0.5) * 1.1,
+    radius: 15,
+    hp,
+    maxHp: hp,
+    phase: Math.random() * Math.PI * 2,
+    nextFireAt: now + 900 + Math.random() * levelConfig.enemyFireIntervalMs,
+  };
+}
+
+function rollPickupType(lives) {
+  const needsLife = lives < MAX_LIVES;
+  const weights = [
+    ["power", 28],
+    ["rapid", 17],
+    ["pierce", 16],
+    ["homing", 16],
+    ["blast", 12],
+    ["shield", 7],
+    ["life", needsLife ? 11 : 3],
+  ];
+  const total = weights.reduce((acc, [, w]) => acc + w, 0);
+  let r = Math.random() * total;
+  for (const [type, w] of weights) {
+    r -= w;
+    if (r <= 0) return type;
+  }
+  return "power";
 }
 
 export default function PageAsteroidsGame({ active, onClose }) {
@@ -82,36 +157,42 @@ export default function PageAsteroidsGame({ active, onClose }) {
   const modifiedElsRef = useRef(new Map());
   const keysRef = useRef({ left: false, right: false, up: false, fire: false });
   const touchActionRef = useRef({ left: false, right: false, up: false, fire: false });
+  const mouseRef = useRef({ firing: false, x: 0, y: 0 });
   const pausedRef = useRef(false);
 
-  const [hud, setHud] = useState({
-    score: 0,
-    wave: 1,
-    lives: 3,
-    combo: 1,
-    elementsBlasted: 0,
-  });
+  const [startLevel, setStartLevel] = useState(1);
+  const [levelPickerOpen, setLevelPickerOpen] = useState(false);
   const [modalMode, setModalMode] = useState(null); // null | "view" | "gameover"
   const [runId, setRunId] = useState(0);
+  const [savedName, setSavedName] = useState("");
+  const [hud, setHud] = useState({
+    score: 0,
+    highScore: 0,
+    isNewHighScore: false,
+    level: 1,
+    lives: MAX_LIVES,
+    combo: 1,
+    elementsBlasted: 0,
+    weaponTier: 1,
+    activeSpecial: null,
+    specialTimeLeftMs: 0,
+    hasShield: false,
+    victory: false,
+  });
 
   useEffect(() => {
     themeRef.current = theme;
   }, [theme]);
 
   const restoreDomElements = useCallback(() => {
-    modifiedElsRef.current.forEach((orig, el) => {
-      if (!el || !el.style) return;
-      el.style.opacity = orig.opacity;
-      el.style.transform = orig.transform;
-      el.style.transition = orig.transition;
-      el.style.pointerEvents = orig.pointerEvents;
-    });
-    modifiedElsRef.current.clear();
+    restoreAllDomElements(modifiedElsRef.current);
   }, []);
 
   const handleExit = useCallback(() => {
     restoreDomElements();
+    setLevelPickerOpen(false);
     setModalMode(null);
+    setStartLevel(1);
     onClose();
   }, [onClose, restoreDomElements]);
 
@@ -127,17 +208,63 @@ export default function PageAsteroidsGame({ active, onClose }) {
     }
   }, [active, pathname, handleExit]);
 
-  // Pause simulation while modal is open
+  // Pause simulation while modal or level selector is open
   useEffect(() => {
-    pausedRef.current = Boolean(modalMode);
-  }, [modalMode]);
+    pausedRef.current = Boolean(modalMode) || levelPickerOpen;
+  }, [modalMode, levelPickerOpen]);
 
   const handlePlayAgain = useCallback(() => {
     restoreDomElements();
+    setLevelPickerOpen(false);
     setModalMode(null);
-    setHud({ score: 0, wave: 1, lives: 3, combo: 1, elementsBlasted: 0 });
+    const profile = loadPlayerProfile();
+    setSavedName(profile.lastPlayerName);
+    setHud((prev) => ({
+      ...prev,
+      score: 0,
+      highScore: profile.highScore,
+      isNewHighScore: false,
+      level: startLevel,
+      lives: MAX_LIVES,
+      combo: 1,
+      elementsBlasted: 0,
+      weaponTier: 1,
+      activeSpecial: null,
+      specialTimeLeftMs: 0,
+      hasShield: false,
+      victory: false,
+    }));
     setRunId((n) => n + 1);
-  }, [restoreDomElements]);
+  }, [restoreDomElements, startLevel]);
+
+  const handleSelectStartLevel = useCallback(
+    (chosenLevel) => {
+      const clamped = Math.max(1, Math.min(MAX_LEVEL, Math.round(chosenLevel)));
+      restoreDomElements();
+      setStartLevel(clamped);
+      setLevelPickerOpen(false);
+      setModalMode(null);
+      const profile = loadPlayerProfile();
+      setSavedName(profile.lastPlayerName);
+      setHud((prev) => ({
+        ...prev,
+        score: 0,
+        highScore: profile.highScore,
+        isNewHighScore: false,
+        level: clamped,
+        lives: MAX_LIVES,
+        combo: 1,
+        elementsBlasted: 0,
+        weaponTier: 1,
+        activeSpecial: null,
+        specialTimeLeftMs: 0,
+        hasShield: false,
+        victory: false,
+      }));
+      setRunId((n) => n + 1);
+    },
+    [restoreDomElements]
+  );
 
   useEffect(() => {
     if (!active) {
@@ -145,10 +272,18 @@ export default function PageAsteroidsGame({ active, onClose }) {
       return;
     }
 
+    // Blur any focused background input/button so Space/WASD never edit background forms
+    if (document.activeElement && typeof document.activeElement.blur === "function") {
+      document.activeElement.blur();
+    }
+
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
+
+    const initialProfile = loadPlayerProfile();
+    setSavedName(initialProfile.lastPlayerName);
 
     let width = window.innerWidth;
     let height = window.innerHeight;
@@ -166,40 +301,27 @@ export default function PageAsteroidsGame({ active, onClose }) {
     };
     resize();
 
-    // Scan visible DOM elements inside <main> as destructible targets
-    const scanDomTargets = () => {
-      const main = document.querySelector("main");
-      if (!main) return [];
-      const nodes = main.querySelectorAll(
-        "h1, h2, h3, p, li, a, button, .tech-chip, .logo-tile"
-      );
-      const targets = [];
-      const seen = new Set();
+    let domTargets = scanShootableDomTargets(width, height, modifiedElsRef.current);
 
-      nodes.forEach((el) => {
-        // Avoid nested targets if a child is already targeted or container is large
-        const rect = el.getBoundingClientRect();
-        if (
-          rect.width < 10 ||
-          rect.height < 10 ||
-          rect.width > width * 0.9 ||
-          rect.height > 260 ||
-          rect.bottom < 56 ||
-          rect.top > height
-        ) {
-          return;
+    let lastScrollScan = 0;
+    const onScrollOrResizeScan = () => {
+      const nowMs = performance.now();
+      if (nowMs - lastScrollScan < 180) return;
+      lastScrollScan = nowMs;
+      const fresh = scanShootableDomTargets(width, height, modifiedElsRef.current);
+      const existingEls = new Set(domTargets.map((t) => t.el));
+      for (const item of fresh) {
+        if (!existingEls.has(item.el)) {
+          domTargets.push(item);
         }
-        // Skip elements that wrap multiple children of the same list
-        if (el.tagName === "LI" && el.querySelector("h2, p")) return;
-        if (seen.has(el)) return;
-        seen.add(el);
-        targets.push({ el, alive: true });
-      });
-
-      return targets;
+      }
+      refreshTargetRects(domTargets);
     };
 
-    const domTargets = scanDomTargets();
+    const onResizeFull = () => {
+      resize();
+      onScrollOrResizeScan();
+    };
 
     const ship = {
       x: width / 2,
@@ -207,36 +329,109 @@ export default function PageAsteroidsGame({ active, onClose }) {
       vx: 0,
       vy: 0,
       angle: -Math.PI / 2,
-      radius: 11,
+      radius: 13,
       invulnUntil: performance.now() + 1400,
     };
 
-    let wave = 1;
+    let level = Math.max(1, Math.min(MAX_LEVEL, startLevel));
+    let levelConfig = getLevelConfig(level);
     let score = 0;
-    let lives = 3;
+    const previousBest = initialProfile.highScore;
+    let highScore = initialProfile.highScore;
+    let isNewHighScore = false;
+    let announcedNewBest = false;
+    let lives = MAX_LIVES;
     let combo = 1;
     let lastHitAt = 0;
     let elementsBlasted = 0;
     let lastShotAt = 0;
     let shake = 0;
     let gameOver = false;
+    let victory = false;
+
+    let weaponTier = 1;
+    let activeSpecial = null;
+    let specialExpiresAt = 0;
+    let hasShield = false;
+    let lastHudSyncAt = 0;
 
     const bullets = [];
+    const enemyBullets = [];
     const particles = [];
+    const shockwaves = [];
     const popups = [];
-    let asteroids = Array.from({ length: 5 }, () =>
-      createAsteroid(width, height, "large", null, null, 1)
-    );
+    const pickups = [];
+    let asteroids = [];
+    let enemies = [];
 
-    const syncHud = () => {
-      setHud({ score, wave, lives, combo, elementsBlasted });
+    const spawnLevel = (lvl, nowMs, showBanner = true) => {
+      levelConfig = getLevelConfig(lvl);
+      asteroids = Array.from({ length: levelConfig.asteroidCount }, () =>
+        createAsteroid(width, height, "large", null, null, levelConfig, false)
+      );
+      if (levelConfig.isBossLevel) {
+        asteroids.push(
+          createAsteroid(width, height, "large", null, null, levelConfig, true)
+        );
+      }
+      enemies = Array.from({ length: levelConfig.enemyCount }, () =>
+        createEnemyDrone(width, height, levelConfig, nowMs)
+      );
+
+      if (showBanner) {
+        popups.push({
+          x: width / 2,
+          y: height * 0.28,
+          text: levelConfig.isBossLevel
+            ? `LEVEL ${lvl} · ${levelConfig.tierName.toUpperCase()} · BOSS!`
+            : `LEVEL ${lvl} · ${levelConfig.tierName.toUpperCase()}`,
+          life: 1.7,
+          rise: 0.35,
+          decay: 0.015,
+          font: "700 13px monospace",
+        });
+      }
+    };
+
+    spawnLevel(level, performance.now(), true);
+
+    const syncHud = (nowMs = performance.now()) => {
+      lastHudSyncAt = nowMs;
+      const specialTimeLeftMs =
+        activeSpecial && specialExpiresAt > nowMs
+          ? Math.max(0, specialExpiresAt - nowMs)
+          : 0;
+      setHud({
+        score,
+        highScore,
+        isNewHighScore,
+        level,
+        lives,
+        combo,
+        elementsBlasted,
+        weaponTier,
+        activeSpecial: specialTimeLeftMs > 0 ? activeSpecial : null,
+        specialTimeLeftMs,
+        hasShield,
+        victory,
+      });
     };
     syncHud();
 
-    const spawnExplosion = (ex, ey, colors, count = 14) => {
+    const persistBest = () => {
+      const updated = savePlayerProfile({
+        highScore,
+        highestLevel: level,
+        bestElementsBlasted: elementsBlasted,
+      });
+      highScore = updated.highScore;
+    };
+
+    const spawnExplosion = (ex, ey, colors, count = 14, speedMult = 1) => {
       for (let i = 0; i < count; i++) {
+        if (particles.length >= 220) particles.shift();
         const a = Math.random() * Math.PI * 2;
-        const sp = 1.2 + Math.random() * 3.8;
+        const sp = (1.2 + Math.random() * 3.8) * speedMult;
         particles.push({
           x: ex,
           y: ey,
@@ -244,54 +439,309 @@ export default function PageAsteroidsGame({ active, onClose }) {
           vy: Math.sin(a) * sp,
           life: 1,
           decay: 0.02 + Math.random() * 0.025,
-          size: 1.5 + Math.random() * 2.2,
+          size: 1.5 + Math.random() * 2.4,
           color: colors[i % colors.length],
         });
       }
     };
 
-    const registerHitPoints = (basePoints, px, py) => {
-      const now = performance.now();
-      if (now - lastHitAt < 1800) {
-        combo = Math.min(5, combo + 1);
+    const spawnShockwave = (sx, sy, maxRadius, color, lineWidth = 2) => {
+      shockwaves.push({
+        x: sx,
+        y: sy,
+        radius: 6,
+        maxRadius,
+        color,
+        lineWidth,
+        life: 0.9,
+        decay: 0.045,
+      });
+    };
+
+    const maybeSpawnPickup = (px, py, force = false) => {
+      if (pickups.length >= 8) return;
+      if (!force && Math.random() > levelConfig.dropChance) return;
+      const type = rollPickupType(lives);
+      pickups.push({
+        x: px,
+        y: py,
+        vx: (Math.random() - 0.5) * 0.9,
+        vy: (Math.random() - 0.5) * 0.9,
+        type,
+        phase: Math.random() * Math.PI * 2,
+        expiresAt: performance.now() + 10500,
+      });
+    };
+
+    const registerPoints = (rawPoints, px, py, labelSuffix = "") => {
+      const nowMs = performance.now();
+      if (nowMs - lastHitAt < 1900) {
+        combo = Math.min(8, combo + 1);
       } else {
         combo = 1;
       }
-      lastHitAt = now;
-      const pts = basePoints * combo;
+      lastHitAt = nowMs;
+
+      const pts = Math.max(1, Math.round(rawPoints * levelConfig.scoreMult * combo));
       score += pts;
+
+      if (score > highScore) {
+        highScore = score;
+        isNewHighScore = true;
+        if (previousBest > 0 && !announcedNewBest) {
+          announcedNewBest = true;
+          popups.push({
+            x: width / 2,
+            y: height * 0.2,
+            text: "NEW PERSONAL BEST!",
+            life: 1.6,
+            rise: 0.3,
+            decay: 0.015,
+            font: "700 13px monospace",
+            color: "#FBBF24",
+          });
+        }
+        persistBest();
+      }
+
       popups.push({
         x: px,
         y: py,
-        text: combo > 1 ? `+${pts} x${combo}` : `+${pts}`,
+        text: `${combo > 1 ? `+${pts} x${combo}` : `+${pts}`}${labelSuffix}`,
         life: 1,
       });
-      syncHud();
+      syncHud(nowMs);
     };
 
-    const fireBolt = (aimAngle = null) => {
-      if (pausedRef.current || gameOver) return;
-      const now = performance.now();
-      if (now - lastShotAt < 150) return;
-      lastShotAt = now;
+    const destroyAsteroid = (astIndex, palette) => {
+      const ast = asteroids[astIndex];
+      asteroids.splice(astIndex, 1);
+      spawnExplosion(
+        ast.x,
+        ast.y,
+        palette.rockExplosion,
+        ast.isBoss ? 36 : 14,
+        ast.isBoss ? 1.5 : 1
+      );
+      if (ast.isBoss) {
+        spawnShockwave(ast.x, ast.y, 95, palette.bossStroke, 3);
+      }
 
-      const angle = aimAngle !== null ? aimAngle : ship.angle;
+      const basePts = ast.isBoss
+        ? 450
+        : ast.size === "large"
+        ? 30
+        : ast.size === "medium"
+        ? 45
+        : 65;
+      registerPoints(basePts, ast.x, ast.y, ast.isBoss ? " BOSS!" : "");
+
+      if (ast.isBoss) {
+        maybeSpawnPickup(ast.x - 16, ast.y, true);
+        maybeSpawnPickup(ast.x + 16, ast.y, true);
+      } else if (ast.size === "large") {
+        asteroids.push(
+          createAsteroid(width, height, "medium", ast.x, ast.y, levelConfig, false)
+        );
+        asteroids.push(
+          createAsteroid(width, height, "medium", ast.x, ast.y, levelConfig, false)
+        );
+        maybeSpawnPickup(ast.x, ast.y, false);
+      } else if (ast.size === "medium") {
+        asteroids.push(
+          createAsteroid(width, height, "small", ast.x, ast.y, levelConfig, false)
+        );
+        asteroids.push(
+          createAsteroid(width, height, "small", ast.x, ast.y, levelConfig, false)
+        );
+        maybeSpawnPickup(ast.x, ast.y, false);
+      } else {
+        maybeSpawnPickup(ast.x, ast.y, false);
+      }
+    };
+
+    const destroyDomTarget = (target, palette) => {
+      target.alive = false;
+      blastDomElement(target.el, modifiedElsRef.current);
+      elementsBlasted += 1;
+      const cx = target.rect.left + target.rect.width / 2;
+      const cy = target.rect.top + target.rect.height / 2;
+      spawnExplosion(cx, cy, palette.domExplosion, 16);
+      spawnShockwave(cx, cy, 34, palette.bolt, 1.4);
+      registerPoints(
+        target.points,
+        cx,
+        cy,
+        target.kind !== "DOM" ? ` ${target.kind}` : ""
+      );
+      if (Math.random() < 0.16) {
+        maybeSpawnPickup(cx, cy, true);
+      }
+    };
+
+    const triggerBlastAoE = (bx, by, radius, damage, palette) => {
+      spawnShockwave(bx, by, radius, palette.blastBolt, 2.4);
+      spawnExplosion(bx, by, [palette.blastBolt, palette.bolt, "#FFFFFF"], 14, 1.15);
+
+      for (let a = asteroids.length - 1; a >= 0; a--) {
+        const ast = asteroids[a];
+        if (Math.hypot(ast.x - bx, ast.y - by) <= radius + ast.radius) {
+          ast.hp -= damage;
+          if (ast.hp <= 0) {
+            destroyAsteroid(a, palette);
+          }
+        }
+      }
+
+      for (let e = enemies.length - 1; e >= 0; e--) {
+        const drone = enemies[e];
+        if (Math.hypot(drone.x - bx, drone.y - by) <= radius + drone.radius) {
+          drone.hp -= damage;
+          if (drone.hp <= 0) {
+            enemies.splice(e, 1);
+            spawnExplosion(drone.x, drone.y, [palette.enemyStroke, "#FFFFFF"], 18);
+            registerPoints(120, drone.x, drone.y, " DRONE");
+            maybeSpawnPickup(drone.x, drone.y, true);
+          }
+        }
+      }
+
+      for (let t = 0; t < domTargets.length; t++) {
+        const target = domTargets[t];
+        if (!target.alive) continue;
+        const r = target.rect;
+        const closestX = Math.max(r.left, Math.min(bx, r.right));
+        const closestY = Math.max(r.top, Math.min(by, r.bottom));
+        if (Math.hypot(bx - closestX, by - closestY) <= radius * 0.72) {
+          destroyDomTarget(target, palette);
+        }
+      }
+    };
+
+    const fireWeapon = (aimAngle = null) => {
+      if (pausedRef.current || gameOver) return;
+      const nowMs = performance.now();
+      if (activeSpecial && nowMs >= specialExpiresAt) {
+        activeSpecial = null;
+        specialExpiresAt = 0;
+      }
+
+      const tier = WEAPON_TIERS[Math.max(0, Math.min(WEAPON_TIERS.length - 1, weaponTier - 1))];
+      const cooldown =
+        activeSpecial === "rapid"
+          ? Math.max(62, Math.round(tier.cooldownMs * 0.48))
+          : tier.cooldownMs;
+      if (nowMs - lastShotAt < cooldown) return;
+      lastShotAt = nowMs;
+
       if (aimAngle !== null) {
         ship.angle = aimAngle;
       }
-      bullets.push({
-        x: ship.x + Math.cos(angle) * 14,
-        y: ship.y + Math.sin(angle) * 14,
-        vx: Math.cos(angle) * 8.5 + ship.vx * 0.35,
-        vy: Math.sin(angle) * 8.5 + ship.vy * 0.35,
-        life: 75,
-      });
+      const baseAngle = ship.angle;
+      const palette = GAME_PALETTES[themeRef.current] || GAME_PALETTES.dark;
+      const specialKind = activeSpecial || "normal";
+      const bulletColor =
+        specialKind === "rapid"
+          ? palette.rapidBolt
+          : specialKind === "pierce"
+          ? palette.pierceBolt
+          : specialKind === "homing"
+          ? palette.homingBolt
+          : specialKind === "blast"
+          ? palette.blastBolt
+          : palette.bolt;
+
+      const speed =
+        specialKind === "pierce"
+          ? tier.speed * 1.35
+          : specialKind === "homing"
+          ? tier.speed * 0.88
+          : tier.speed;
+
+      const spawnSingleBolt = (angle, perpOffset = 0) => {
+        if (bullets.length >= 140) bullets.shift();
+        const perpX = -Math.sin(angle) * perpOffset;
+        const perpY = Math.cos(angle) * perpOffset;
+        bullets.push({
+          x: ship.x + Math.cos(angle) * 18 + perpX,
+          y: ship.y + Math.sin(angle) * 18 + perpY,
+          vx: Math.cos(angle) * speed + ship.vx * 0.25,
+          vy: Math.sin(angle) * speed + ship.vy * 0.25,
+          speed,
+          life: specialKind === "homing" ? 115 : specialKind === "pierce" ? 85 : 75,
+          damage:
+            specialKind === "blast"
+              ? tier.damage * 1.35
+              : specialKind === "homing"
+              ? tier.damage * 1.15
+              : tier.damage,
+          kind: specialKind,
+          color: bulletColor,
+          piercing: specialKind === "pierce",
+          homing: specialKind === "homing",
+          explosive: specialKind === "blast",
+          miniSplash: Boolean(tier.miniSplash),
+          hitIds: specialKind === "pierce" ? new Set() : null,
+        });
+      };
+
+      if (tier.parallelOffsets) {
+        for (const offset of tier.parallelOffsets) {
+          spawnSingleBolt(baseAngle, offset);
+        }
+      } else {
+        for (const deltaAngle of tier.angles) {
+          spawnSingleBolt(baseAngle + deltaAngle, 0);
+        }
+      }
+    };
+
+    const damageShip = (nowMs, palette) => {
+      if (nowMs <= ship.invulnUntil || gameOver) return;
+      if (hasShield) {
+        hasShield = false;
+        shake = 7;
+        ship.invulnUntil = nowMs + 1200;
+        spawnShockwave(ship.x, ship.y, 68, palette.shield, 2.8);
+        spawnExplosion(ship.x, ship.y, [palette.shield, "#FFFFFF"], 16);
+        popups.push({
+          x: ship.x,
+          y: ship.y - 22,
+          text: "SHIELD BLOCKED!",
+          life: 1.2,
+          color: palette.shield,
+        });
+        syncHud(nowMs);
+        return;
+      }
+
+      lives -= 1;
+      combo = 1;
+      shake = 11;
+      spawnExplosion(ship.x, ship.y, palette.domExplosion, 24);
+      ship.x = width / 2;
+      ship.y = height / 2;
+      ship.vx = 0;
+      ship.vy = 0;
+      ship.invulnUntil = nowMs + 1800;
+      syncHud(nowMs);
+
+      if (lives <= 0) {
+        gameOver = true;
+        persistBest();
+        setModalMode("gameover");
+      }
     };
 
     const onKeyDown = (e) => {
       if (e.key === "Escape") {
         e.preventDefault();
-        handleExit();
+        if (levelPickerOpen) {
+          setLevelPickerOpen(false);
+        } else {
+          persistBest();
+          handleExit();
+        }
         return;
       }
       if (pausedRef.current) return;
@@ -307,7 +757,7 @@ export default function PageAsteroidsGame({ active, onClose }) {
       } else if (e.code === "Space") {
         e.preventDefault();
         keysRef.current.fire = true;
-        fireBolt();
+        fireWeapon();
       }
     };
 
@@ -326,138 +776,274 @@ export default function PageAsteroidsGame({ active, onClose }) {
 
     const onCanvasMouseDown = (e) => {
       if (pausedRef.current || gameOver) return;
+      mouseRef.current = { firing: true, x: e.clientX, y: e.clientY };
       const angle = Math.atan2(e.clientY - ship.y, e.clientX - ship.x);
-      fireBolt(angle);
+      fireWeapon(angle);
     };
 
-    window.addEventListener("resize", resize);
+    const onCanvasMouseMove = (e) => {
+      mouseRef.current.x = e.clientX;
+      mouseRef.current.y = e.clientY;
+    };
+
+    const stopMouseFire = () => {
+      mouseRef.current.firing = false;
+    };
+
+    window.addEventListener("resize", onResizeFull);
+    window.addEventListener("scroll", onScrollOrResizeScan, { passive: true });
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("mouseup", stopMouseFire);
+    window.addEventListener("blur", stopMouseFire);
     canvas.addEventListener("mousedown", onCanvasMouseDown);
+    canvas.addEventListener("mousemove", onCanvasMouseMove);
 
+    let frameCount = 0;
     let rafId = 0;
+    let thrusting = false;
+    let turnDir = 0;
+
     const tick = () => {
       const palette = GAME_PALETTES[themeRef.current] || GAME_PALETTES.dark;
       const now = performance.now();
+      frameCount += 1;
 
       if (!pausedRef.current && !gameOver) {
+        if (frameCount % 4 === 0) {
+          refreshTargetRects(domTargets);
+        }
+
+        if (activeSpecial && now >= specialExpiresAt) {
+          activeSpecial = null;
+          specialExpiresAt = 0;
+          syncHud(now);
+        } else if (activeSpecial && now - lastHudSyncAt >= 900) {
+          syncHud(now);
+        }
+
         const left = keysRef.current.left || touchActionRef.current.left;
         const right = keysRef.current.right || touchActionRef.current.right;
         const up = keysRef.current.up || touchActionRef.current.up;
-        const firing = keysRef.current.fire || touchActionRef.current.fire;
+        const firing =
+          keysRef.current.fire ||
+          touchActionRef.current.fire ||
+          mouseRef.current.firing;
+
+        turnDir = (right ? 1 : 0) - (left ? 1 : 0);
+        thrusting = up;
 
         if (left) ship.angle -= 0.075;
         if (right) ship.angle += 0.075;
         if (up) {
-          ship.vx += Math.cos(ship.angle) * 0.22;
-          ship.vy += Math.sin(ship.angle) * 0.22;
-          if (Math.random() < 0.7) {
+          ship.vx += Math.cos(ship.angle) * 0.23;
+          ship.vy += Math.sin(ship.angle) * 0.23;
+          if (Math.random() < 0.75 && particles.length < 220) {
             particles.push({
-              x: ship.x - Math.cos(ship.angle) * 11,
-              y: ship.y - Math.sin(ship.angle) * 11,
-              vx: -Math.cos(ship.angle) * 2 + (Math.random() - 0.5) * 1.1,
-              vy: -Math.sin(ship.angle) * 2 + (Math.random() - 0.5) * 1.1,
+              x: ship.x - Math.cos(ship.angle) * 14,
+              y: ship.y - Math.sin(ship.angle) * 14,
+              vx: -Math.cos(ship.angle) * 2.2 + (Math.random() - 0.5) * 1.1,
+              vy: -Math.sin(ship.angle) * 2.2 + (Math.random() - 0.5) * 1.1,
               life: 0.7,
               decay: 0.06,
               size: 2,
-              color: palette.thrust,
+              color: palette.thrusterOuter,
             });
           }
         }
-        if (firing) fireBolt();
+
+        if (mouseRef.current.firing) {
+          const aim = Math.atan2(
+            mouseRef.current.y - ship.y,
+            mouseRef.current.x - ship.x
+          );
+          fireWeapon(aim);
+        } else if (firing) {
+          fireWeapon();
+        }
 
         ship.vx *= 0.985;
         ship.vy *= 0.985;
         const speed = Math.hypot(ship.vx, ship.vy);
-        if (speed > 6.5) {
-          ship.vx = (ship.vx / speed) * 6.5;
-          ship.vy = (ship.vy / speed) * 6.5;
+        if (speed > 6.8) {
+          ship.vx = (ship.vx / speed) * 6.8;
+          ship.vy = (ship.vy / speed) * 6.8;
         }
         ship.x = (ship.x + ship.vx + width) % width;
         ship.y = (ship.y + ship.vy + height) % height;
 
-        // Update bullets and test collisions
+        // Player bullets update & collisions
         for (let b = bullets.length - 1; b >= 0; b--) {
           const bullet = bullets[b];
+
+          // Homing guidance toward nearest rock, drone, or DOM target
+          if (bullet.homing) {
+            let bestTx = null;
+            let bestTy = null;
+            let bestDist = 420;
+
+            for (let a = 0; a < asteroids.length; a++) {
+              const ast = asteroids[a];
+              const d = Math.hypot(ast.x - bullet.x, ast.y - bullet.y);
+              if (d < bestDist) {
+                bestDist = d;
+                bestTx = ast.x;
+                bestTy = ast.y;
+              }
+            }
+            for (let e = 0; e < enemies.length; e++) {
+              const drone = enemies[e];
+              const d = Math.hypot(drone.x - bullet.x, drone.y - bullet.y);
+              if (d < bestDist) {
+                bestDist = d;
+                bestTx = drone.x;
+                bestTy = drone.y;
+              }
+            }
+            if (bestTx === null) {
+              for (let t = 0; t < domTargets.length; t++) {
+                const target = domTargets[t];
+                if (!target.alive) continue;
+                const cx = target.rect.left + target.rect.width / 2;
+                const cy = target.rect.top + target.rect.height / 2;
+                const d = Math.hypot(cx - bullet.x, cy - bullet.y);
+                if (d < bestDist) {
+                  bestDist = d;
+                  bestTx = cx;
+                  bestTy = cy;
+                }
+              }
+            }
+
+            if (bestTx !== null) {
+              const desired = Math.atan2(bestTy - bullet.y, bestTx - bullet.x);
+              const current = Math.atan2(bullet.vy, bullet.vx);
+              let diff = desired - current;
+              while (diff > Math.PI) diff -= Math.PI * 2;
+              while (diff < -Math.PI) diff += Math.PI * 2;
+              const nextAngle = current + Math.max(-0.12, Math.min(0.12, diff));
+              const sp = bullet.speed || Math.hypot(bullet.vx, bullet.vy);
+              bullet.vx = Math.cos(nextAngle) * sp;
+              bullet.vy = Math.sin(nextAngle) * sp;
+            }
+          }
+
           bullet.x += bullet.vx;
           bullet.y += bullet.vy;
           bullet.life -= 1;
 
           if (
             bullet.life <= 0 ||
-            bullet.x < -20 ||
-            bullet.x > width + 20 ||
-            bullet.y < -20 ||
-            bullet.y > height + 20
+            bullet.x < -30 ||
+            bullet.x > width + 30 ||
+            bullet.y < -30 ||
+            bullet.y > height + 30
           ) {
             bullets.splice(b, 1);
             continue;
           }
 
-          let hit = false;
+          let consumed = false;
 
-          // Asteroid collision
+          // Asteroid collisions
           for (let a = asteroids.length - 1; a >= 0; a--) {
             const ast = asteroids[a];
-            if (Math.hypot(bullet.x - ast.x, bullet.y - ast.y) < ast.radius) {
-              hit = true;
-              asteroids.splice(a, 1);
-              spawnExplosion(ast.x, ast.y, palette.rockExplosion, 14);
-              const pts = ast.size === "large" ? 25 : ast.size === "medium" ? 40 : 60;
-              registerHitPoints(pts, ast.x, ast.y);
+            if (bullet.hitIds && bullet.hitIds.has(ast.id)) continue;
+            if (Math.hypot(bullet.x - ast.x, bullet.y - ast.y) < ast.radius + 3) {
+              if (bullet.hitIds) bullet.hitIds.add(ast.id);
 
-              if (ast.size === "large") {
-                asteroids.push(createAsteroid(width, height, "medium", ast.x, ast.y, wave));
-                asteroids.push(createAsteroid(width, height, "medium", ast.x, ast.y, wave));
-              } else if (ast.size === "medium") {
-                asteroids.push(createAsteroid(width, height, "small", ast.x, ast.y, wave));
-                asteroids.push(createAsteroid(width, height, "small", ast.x, ast.y, wave));
+              if (bullet.explosive) {
+                triggerBlastAoE(bullet.x, bullet.y, 78, bullet.damage, palette);
+                consumed = true;
+                break;
               }
-              break;
+
+              ast.hp -= bullet.damage;
+              if (ast.hp <= 0) {
+                destroyAsteroid(a, palette);
+              } else {
+                spawnExplosion(bullet.x, bullet.y, palette.rockExplosion, 5, 0.7);
+              }
+
+              if (bullet.miniSplash) {
+                spawnShockwave(bullet.x, bullet.y, 26, bullet.color, 1.3);
+              }
+
+              if (!bullet.piercing) {
+                consumed = true;
+                break;
+              }
             }
           }
 
-          if (hit) {
+          if (consumed) {
             bullets.splice(b, 1);
             continue;
           }
 
-          // Live DOM element collision
+          // Enemy drone collisions
+          for (let e = enemies.length - 1; e >= 0; e--) {
+            const drone = enemies[e];
+            if (bullet.hitIds && bullet.hitIds.has(drone.id)) continue;
+            if (Math.hypot(bullet.x - drone.x, bullet.y - drone.y) < drone.radius + 4) {
+              if (bullet.hitIds) bullet.hitIds.add(drone.id);
+
+              if (bullet.explosive) {
+                triggerBlastAoE(bullet.x, bullet.y, 78, bullet.damage, palette);
+                consumed = true;
+                break;
+              }
+
+              drone.hp -= bullet.damage;
+              if (drone.hp <= 0) {
+                enemies.splice(e, 1);
+                spawnExplosion(drone.x, drone.y, [palette.enemyStroke, "#FFFFFF"], 20);
+                spawnShockwave(drone.x, drone.y, 44, palette.enemyStroke, 1.8);
+                registerPoints(120, drone.x, drone.y, " DRONE");
+                maybeSpawnPickup(drone.x, drone.y, true);
+              } else {
+                spawnExplosion(bullet.x, bullet.y, [palette.enemyStroke], 6, 0.7);
+              }
+
+              if (!bullet.piercing) {
+                consumed = true;
+                break;
+              }
+            }
+          }
+
+          if (consumed) {
+            bullets.splice(b, 1);
+            continue;
+          }
+
+          // Shootable DOM element collisions (navbar, form fields, buttons, text, etc.)
           for (let t = 0; t < domTargets.length; t++) {
             const target = domTargets[t];
             if (!target.alive) continue;
-            const r = target.el.getBoundingClientRect();
+            if (bullet.hitIds && bullet.hitIds.has(target.el)) continue;
+            const r = target.rect;
             if (
               bullet.x >= r.left &&
               bullet.x <= r.right &&
               bullet.y >= r.top &&
               bullet.y <= r.bottom
             ) {
-              target.alive = false;
-              hit = true;
-              if (!modifiedElsRef.current.has(target.el)) {
-                modifiedElsRef.current.set(target.el, {
-                  opacity: target.el.style.opacity,
-                  transform: target.el.style.transform,
-                  transition: target.el.style.transition,
-                  pointerEvents: target.el.style.pointerEvents,
-                });
+              if (bullet.hitIds) bullet.hitIds.add(target.el);
+              if (bullet.explosive) {
+                triggerBlastAoE(bullet.x, bullet.y, 78, bullet.damage, palette);
+                consumed = true;
+                break;
               }
-              target.el.style.transition = "opacity 0.14s ease, transform 0.14s ease";
-              target.el.style.opacity = "0";
-              target.el.style.transform = "scale(0.86)";
-              target.el.style.pointerEvents = "none";
-
-              elementsBlasted += 1;
-              const cx = r.left + r.width / 2;
-              const cy = r.top + r.height / 2;
-              spawnExplosion(cx, cy, palette.domExplosion, 16);
-              registerHitPoints(50, cx, cy);
-              break;
+              destroyDomTarget(target, palette);
+              if (!bullet.piercing) {
+                consumed = true;
+                break;
+              }
             }
           }
 
-          if (hit) {
+          if (consumed) {
             bullets.splice(b, 1);
           }
         }
@@ -469,47 +1055,161 @@ export default function PageAsteroidsGame({ active, onClose }) {
           ast.y += ast.vy;
           ast.angle += ast.spin;
 
-          if (ast.x < -ast.radius - 10) ast.x = width + ast.radius;
-          if (ast.x > width + ast.radius + 10) ast.x = -ast.radius;
-          if (ast.y < -ast.radius - 10) ast.y = height + ast.radius;
-          if (ast.y > height + ast.radius + 10) ast.y = -ast.radius;
+          if (ast.x < -ast.radius - 12) ast.x = width + ast.radius;
+          if (ast.x > width + ast.radius + 12) ast.x = -ast.radius;
+          if (ast.y < -ast.radius - 12) ast.y = height + ast.radius;
+          if (ast.y > height + ast.radius + 12) ast.y = -ast.radius;
 
-          if (
-            now > ship.invulnUntil &&
-            Math.hypot(ship.x - ast.x, ship.y - ast.y) < ship.radius + ast.radius - 4
-          ) {
-            lives -= 1;
-            combo = 1;
-            shake = 10;
-            spawnExplosion(ship.x, ship.y, palette.domExplosion, 22);
-            ship.x = width / 2;
-            ship.y = height / 2;
-            ship.vx = 0;
-            ship.vy = 0;
-            ship.invulnUntil = now + 1800;
-            syncHud();
-
-            if (lives <= 0) {
-              gameOver = true;
-              setModalMode("gameover");
-            }
+          if (Math.hypot(ship.x - ast.x, ship.y - ast.y) < ship.radius + ast.radius - 4) {
+            damageShip(now, palette);
+            if (gameOver) break;
           }
         }
 
-        // Next wave when all asteroids cleared
-        if (asteroids.length === 0 && !gameOver) {
-          wave += 1;
-          const count = Math.min(12, 4 + wave);
-          asteroids = Array.from({ length: count }, () =>
-            createAsteroid(width, height, "large", null, null, wave)
-          );
-          popups.push({
-            x: width / 2,
-            y: height / 3,
-            text: `WAVE ${wave}`,
-            life: 1.4,
-          });
-          syncHud();
+        // Update enemy hunter drones & firing
+        for (let e = enemies.length - 1; e >= 0; e--) {
+          const drone = enemies[e];
+          drone.x += drone.vx;
+          drone.y += drone.vy + Math.sin(now * 0.004 + drone.phase) * 0.7;
+
+          if (drone.x < -28) drone.x = width + 24;
+          if (drone.x > width + 28) drone.x = -24;
+          if (drone.y < 76) drone.vy = Math.abs(drone.vy) + 0.05;
+          if (drone.y > height - 70) drone.vy = -Math.abs(drone.vy) - 0.05;
+
+          if (now >= drone.nextFireAt && enemyBullets.length < 24) {
+            drone.nextFireAt =
+              now + levelConfig.enemyFireIntervalMs * (0.75 + Math.random() * 0.5);
+            const aim = Math.atan2(ship.y - drone.y, ship.x - drone.x);
+            const shotSpeed = 3.5 + Math.min(2.4, levelConfig.level * 0.024);
+            enemyBullets.push({
+              x: drone.x,
+              y: drone.y,
+              vx: Math.cos(aim) * shotSpeed,
+              vy: Math.sin(aim) * shotSpeed,
+              life: 140,
+              fromEnemy: true,
+            });
+          }
+
+          if (Math.hypot(ship.x - drone.x, ship.y - drone.y) < ship.radius + drone.radius) {
+            damageShip(now, palette);
+            if (gameOver) break;
+          }
+        }
+
+        // Update enemy projectiles
+        for (let eb = enemyBullets.length - 1; eb >= 0; eb--) {
+          const shot = enemyBullets[eb];
+          shot.x += shot.vx;
+          shot.y += shot.vy;
+          shot.life -= 1;
+          if (
+            shot.life <= 0 ||
+            shot.x < -20 ||
+            shot.x > width + 20 ||
+            shot.y < -20 ||
+            shot.y > height + 20
+          ) {
+            enemyBullets.splice(eb, 1);
+            continue;
+          }
+          if (Math.hypot(ship.x - shot.x, ship.y - shot.y) < ship.radius + 4) {
+            enemyBullets.splice(eb, 1);
+            damageShip(now, palette);
+            if (gameOver) break;
+          }
+        }
+
+        // Update pickups & magnetic collection
+        for (let p = pickups.length - 1; p >= 0; p--) {
+          const pk = pickups[p];
+          if (now >= pk.expiresAt) {
+            pickups.splice(p, 1);
+            continue;
+          }
+          pk.x += pk.vx;
+          pk.y += pk.vy;
+          pk.vx *= 0.99;
+          pk.vy *= 0.99;
+
+          const dist = Math.hypot(ship.x - pk.x, ship.y - pk.y);
+          if (dist < 105 && dist > 1) {
+            pk.x += ((ship.x - pk.x) / dist) * 3.4;
+            pk.y += ((ship.y - pk.y) / dist) * 3.4;
+          }
+
+          if (dist < ship.radius + 14) {
+            const meta = PICKUP_TYPES[pk.type];
+            pickups.splice(p, 1);
+            spawnShockwave(pk.x, pk.y, 34, meta?.color || palette.bolt, 2);
+
+            let banner = meta?.badge || "UPGRADE";
+            if (pk.type === "power") {
+              if (weaponTier < WEAPON_TIERS.length) {
+                weaponTier += 1;
+                banner = `WEAPON TIER ${weaponTier}!`;
+              } else {
+                activeSpecial = "rapid";
+                specialExpiresAt = now + SPECIAL_WEAPONS.rapid.durationMs;
+                registerPoints(350, pk.x, pk.y, " MAX TIER");
+                banner = "MAX TIER OVERDRIVE!";
+              }
+            } else if (pk.type === "shield") {
+              hasShield = true;
+              banner = "SHIELD ONLINE!";
+            } else if (pk.type === "life") {
+              if (lives < MAX_LIVES) {
+                lives += 1;
+                banner = "+1 HEART!";
+              } else {
+                registerPoints(350, pk.x, pk.y, " FULL HP");
+                banner = "+350 BONUS!";
+              }
+            } else if (SPECIAL_WEAPONS[pk.type]) {
+              activeSpecial = pk.type;
+              specialExpiresAt = now + SPECIAL_WEAPONS[pk.type].durationMs;
+              banner = `${SPECIAL_WEAPONS[pk.type].label.toUpperCase()}!`;
+            }
+
+            popups.push({
+              x: pk.x,
+              y: pk.y - 10,
+              text: banner,
+              life: 1.35,
+              color: meta?.color || palette.bolt,
+              font: "700 11px monospace",
+            });
+            syncHud(now);
+          }
+        }
+
+        // Level progression (Level 1 to Level 100)
+        if (asteroids.length === 0 && enemies.length === 0 && !gameOver) {
+          const clearBonus = Math.round(100 * levelConfig.scoreMult);
+          score += clearBonus;
+          if (score > highScore) {
+            highScore = score;
+            isNewHighScore = true;
+          }
+
+          if (level >= MAX_LEVEL) {
+            victory = true;
+            gameOver = true;
+            score += 5000;
+            if (score > highScore) {
+              highScore = score;
+              isNewHighScore = true;
+            }
+            persistBest();
+            syncHud(now);
+            setModalMode("gameover");
+          } else {
+            level += 1;
+            persistBest();
+            spawnLevel(level, now, true);
+            syncHud(now);
+          }
         }
       }
 
@@ -523,90 +1223,46 @@ export default function PageAsteroidsGame({ active, onClose }) {
         shake = 0;
       }
 
+      // Pickups
+      for (let p = 0; p < pickups.length; p++) {
+        drawPickup(ctx, pickups[p], now);
+      }
+
       // Asteroids
-      ctx.strokeStyle = palette.asteroid;
-      ctx.lineWidth = 1.6;
       for (let a = 0; a < asteroids.length; a++) {
-        const ast = asteroids[a];
-        ctx.beginPath();
-        for (let v = 0; v < ast.offsets.length; v++) {
-          const theta = ast.angle + (Math.PI * 2 * v) / ast.offsets.length;
-          const rad = ast.radius * ast.offsets[v];
-          const px = ast.x + Math.cos(theta) * rad;
-          const py = ast.y + Math.sin(theta) * rad;
-          if (v === 0) ctx.moveTo(px, py);
-          else ctx.lineTo(px, py);
-        }
-        ctx.closePath();
-        ctx.stroke();
+        drawAsteroid(ctx, asteroids[a], palette, now);
       }
 
-      // Bullets
-      ctx.fillStyle = palette.bolt;
+      // Enemy Drones
+      for (let e = 0; e < enemies.length; e++) {
+        drawEnemyDrone(ctx, enemies[e], palette, now);
+      }
+
+      // Bullets (player + enemy)
       for (let b = 0; b < bullets.length; b++) {
-        const bullet = bullets[b];
-        ctx.beginPath();
-        ctx.arc(bullet.x, bullet.y, 2.5, 0, Math.PI * 2);
-        ctx.fill();
+        drawBullet(ctx, bullets[b], palette);
+      }
+      for (let eb = 0; eb < enemyBullets.length; eb++) {
+        drawBullet(ctx, enemyBullets[eb], palette);
       }
 
-      // Ship
+      // Actual Starfighter Spaceship
       const invulnBlink =
         now < ship.invulnUntil && Math.floor(now / 90) % 2 === 0;
       if (!gameOver && !invulnBlink) {
-        ctx.save();
-        ctx.translate(ship.x, ship.y);
-        ctx.rotate(ship.angle);
-        ctx.strokeStyle = palette.ship;
-        ctx.lineWidth = 1.8;
-        ctx.beginPath();
-        ctx.moveTo(14, 0);
-        ctx.lineTo(-10, -8);
-        ctx.lineTo(-6, 0);
-        ctx.lineTo(-10, 8);
-        ctx.closePath();
-        ctx.stroke();
-        ctx.restore();
+        drawSpaceship(ctx, ship, palette, {
+          now,
+          thrusting,
+          turnDir,
+          weaponTier,
+          activeSpecial,
+          hasShield,
+          lastShotAt,
+        });
       }
 
-      // Particles
-      for (let p = particles.length - 1; p >= 0; p--) {
-        const pt = particles[p];
-        pt.x += pt.vx;
-        pt.y += pt.vy;
-        pt.vx *= 0.96;
-        pt.vy *= 0.96;
-        pt.life -= pt.decay;
-        if (pt.life <= 0) {
-          particles.splice(p, 1);
-          continue;
-        }
-        ctx.save();
-        ctx.globalAlpha = Math.max(0, Math.min(1, pt.life));
-        ctx.fillStyle = pt.color;
-        ctx.beginPath();
-        ctx.arc(pt.x, pt.y, pt.size, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
-      }
-
-      // Score popups
-      ctx.font = "600 11px monospace";
-      ctx.textAlign = "center";
-      for (let i = popups.length - 1; i >= 0; i--) {
-        const pop = popups[i];
-        pop.y -= 0.7;
-        pop.life -= 0.022;
-        if (pop.life <= 0) {
-          popups.splice(i, 1);
-          continue;
-        }
-        ctx.save();
-        ctx.globalAlpha = Math.min(1, pop.life);
-        ctx.fillStyle = palette.bolt;
-        ctx.fillText(pop.text, pop.x, pop.y);
-        ctx.restore();
-      }
+      // Shockwaves, particles & floating popups
+      drawEffects(ctx, particles, shockwaves, popups, palette);
 
       ctx.restore();
       rafId = requestAnimationFrame(tick);
@@ -616,75 +1272,43 @@ export default function PageAsteroidsGame({ active, onClose }) {
 
     return () => {
       cancelAnimationFrame(rafId);
-      window.removeEventListener("resize", resize);
+      window.removeEventListener("resize", onResizeFull);
+      window.removeEventListener("scroll", onScrollOrResizeScan);
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("mouseup", stopMouseFire);
+      window.removeEventListener("blur", stopMouseFire);
       canvas.removeEventListener("mousedown", onCanvasMouseDown);
+      canvas.removeEventListener("mousemove", onCanvasMouseMove);
       restoreDomElements();
     };
-  }, [active, runId, handleExit, restoreDomElements]);
+  }, [active, runId, startLevel, handleExit, restoreDomElements]);
 
   if (!active) return null;
 
   return (
-    <div className="fixed inset-0 z-[55]">
+    <div data-asteroids-ui="true" className="fixed inset-0 z-[55]">
       <canvas
         ref={canvasRef}
         className="w-full h-full cursor-crosshair block"
         aria-label="Page Asteroids game canvas"
       />
 
-      {/* Compact Top HUD */}
-      <motion.div
-        initial={{ opacity: 0, y: -10 }}
-        animate={{ opacity: 1, y: 0 }}
-        className="fixed top-16 left-1/2 -translate-x-1/2 z-[60] header-surface border border-border-strong rounded-full px-3.5 py-1.5 shadow-xl flex items-center gap-3 text-[11px] font-mono tecno-surface whitespace-nowrap"
-      >
-        <span className="text-textI font-semibold tabular-nums">
-          {hud.score.toLocaleString()} pts
-        </span>
-        <span className="text-textIII">·</span>
-        <span className="text-textII">W{hud.wave}</span>
-        <span className="text-textIII">·</span>
-        <span className="text-status">
-          {"♥".repeat(Math.max(0, hud.lives))}
-          {hud.lives === 0 ? "0" : ""}
-        </span>
-        {hud.combo > 1 && (
-          <>
-            <span className="text-textIII">·</span>
-            <span className="text-accent font-semibold">x{hud.combo}</span>
-          </>
-        )}
-
-        <span className="h-3 w-px bg-border" aria-hidden="true" />
-
-        <button
-          type="button"
-          onClick={() => setModalMode("view")}
-          title="Leaderboard"
-          aria-label="Open Leaderboard"
-          className="inline-flex items-center gap-1 text-textII hover:text-textI transition-colors cursor-pointer"
-        >
-          <TrophyIcon className="w-3.5 h-3.5" />
-          <span className="hidden sm:inline">Ranks</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={handleExit}
-          title="Exit (Esc)"
-          aria-label="Exit game"
-          className="inline-flex items-center gap-1 text-textII hover:text-textI transition-colors cursor-pointer"
-        >
-          <XMarkIcon className="w-3.5 h-3.5" />
-          <span className="hidden sm:inline">Esc</span>
-        </button>
-      </motion.div>
+      <GameHud
+        hud={hud}
+        levelPickerOpen={levelPickerOpen}
+        onToggleLevelPicker={() => setLevelPickerOpen((v) => !v)}
+        onSelectStartLevel={handleSelectStartLevel}
+        onOpenLeaderboard={() => {
+          setLevelPickerOpen(false);
+          setModalMode("view");
+        }}
+        onExit={handleExit}
+      />
 
       {/* Controls hint */}
       <div className="hidden sm:flex fixed bottom-16 left-1/2 -translate-x-1/2 z-[60] pointer-events-none px-3 py-1 rounded-full header-surface border border-border text-[11px] font-mono text-textIII">
-        WASD / Arrows to fly · Space or Click to shoot · Esc to exit
+        WASD / Arrows to fly · Space or Hold Click to shoot · Blast page UI & collect upgrades · Esc to exit
       </div>
 
       {/* Touch controls for mobile */}
@@ -731,8 +1355,13 @@ export default function PageAsteroidsGame({ active, onClose }) {
         open={Boolean(modalMode)}
         mode={modalMode || "view"}
         score={hud.score}
-        wave={hud.wave}
+        wave={hud.level}
         elementsBlasted={hud.elementsBlasted}
+        highScore={hud.highScore}
+        isNewHighScore={hud.isNewHighScore}
+        victory={hud.victory}
+        defaultPlayerName={savedName}
+        onPlayerNameSaved={(name) => setSavedName(name)}
         onPlayAgain={handlePlayAgain}
         onClose={() => {
           if (modalMode === "gameover") {

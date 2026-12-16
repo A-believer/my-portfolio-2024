@@ -51,9 +51,9 @@ export async function POST(request) {
       );
     }
 
-    if (!Number.isInteger(score) || score < 1 || score > 999999) {
+    if (!Number.isInteger(score) || score < 1 || score > 99999999) {
       return NextResponse.json(
-        { error: "Score must be an integer between 1 and 999999." },
+        { error: "Score must be an integer between 1 and 99999999." },
         { status: 400 }
       );
     }

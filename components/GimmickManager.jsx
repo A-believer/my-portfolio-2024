@@ -10,6 +10,7 @@ import {
 import FireflyField from "./FireflyField";
 import PageAsteroidsGame from "./PageAsteroidsGame";
 import LeaderboardModal from "./LeaderboardModal";
+import { loadPlayerProfile } from "./asteroids/gameConfig";
 
 const HOLD_DURATION_MS = 450;
 
@@ -25,6 +26,8 @@ export default function GimmickManager() {
   const [gameActive, setGameActive] = useState(false);
   const [leaderboardOpen, setLeaderboardOpen] = useState(false);
   const [holdTarget, setHoldTarget] = useState(null); // null | { key: "s" | "f", label: string }
+  const [savedBest, setSavedBest] = useState(0);
+  const [savedPlayerName, setSavedPlayerName] = useState("");
 
   const holdTimerRef = useRef(null);
   const heldKeyRef = useRef(null);
@@ -32,6 +35,9 @@ export default function GimmickManager() {
 
   useEffect(() => {
     gameActiveRef.current = gameActive;
+    const profile = loadPlayerProfile();
+    setSavedBest(profile.highScore);
+    setSavedPlayerName(profile.lastPlayerName);
   }, [gameActive]);
 
   useEffect(() => {
@@ -104,6 +110,9 @@ export default function GimmickManager() {
       <LeaderboardModal
         open={leaderboardOpen && !gameActive}
         mode="view"
+        highScore={savedBest}
+        defaultPlayerName={savedPlayerName}
+        onPlayerNameSaved={(name) => setSavedPlayerName(name)}
         onClose={() => setLeaderboardOpen(false)}
       />
 
@@ -111,6 +120,7 @@ export default function GimmickManager() {
       <AnimatePresence>
         {holdTarget && (
           <motion.div
+            data-asteroids-ui="true"
             initial={{ opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 8 }}
@@ -142,7 +152,11 @@ export default function GimmickManager() {
                 setLeaderboardOpen(false);
                 setGameActive(true);
               }}
-              title="Page Asteroids (or hold S)"
+              title={
+                savedBest > 0
+                  ? `Page Asteroids · Best: ${savedBest.toLocaleString()} (Hold S)`
+                  : "Page Asteroids (or hold S)"
+              }
               aria-label="Play Page Asteroids (or hold S)"
               className="p-1.5 rounded-full text-textII hover:text-textI hover:bg-accent-muted transition-colors cursor-pointer"
             >

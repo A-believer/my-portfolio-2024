@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { TrophyIcon, XMarkIcon } from "@heroicons/react/24/outline";
 import { useToast } from "../context/ToastContext";
+import { MAX_LEVEL, savePlayerProfile } from "./asteroids/gameConfig";
 
 export default function LeaderboardModal({
   open,
@@ -12,6 +13,11 @@ export default function LeaderboardModal({
   score = 0,
   wave = 1,
   elementsBlasted = 0,
+  highScore = 0,
+  isNewHighScore = false,
+  victory = false,
+  defaultPlayerName = "",
+  onPlayerNameSaved,
   onPlayAgain,
 }) {
   const { toast } = useToast();
@@ -26,6 +32,9 @@ export default function LeaderboardModal({
     if (!open) return;
     setSavedInfo(null);
     setError("");
+    if (defaultPlayerName) {
+      setPlayerName((prev) => prev || defaultPlayerName);
+    }
     setLoading(true);
     fetch("/api/leaderboard")
       .then((res) => (res.ok ? res.json() : null))
@@ -36,7 +45,7 @@ export default function LeaderboardModal({
       })
       .catch(() => {})
       .finally(() => setLoading(false));
-  }, [open]);
+  }, [open, defaultPlayerName]);
 
   useEffect(() => {
     if (!open) return;
@@ -76,6 +85,8 @@ export default function LeaderboardModal({
       if (Array.isArray(data.entries)) {
         setEntries(data.entries);
       }
+      savePlayerProfile({ lastPlayerName: trimmed });
+      if (onPlayerNameSaved) onPlayerNameSaved(trimmed);
       setSavedInfo({ id: data.entry?.id, rank: data.rank });
       toast.success(
         `Saved! You ranked #${data.rank} on the leaderboard.`,
@@ -108,6 +119,7 @@ export default function LeaderboardModal({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 12, scale: 0.96 }}
             transition={{ type: "spring", stiffness: 380, damping: 28 }}
+            data-asteroids-ui="true"
             role="dialog"
             aria-modal="true"
             aria-label="Page Asteroids Leaderboard"
@@ -118,11 +130,17 @@ export default function LeaderboardModal({
                 <TrophyIcon className="w-4 h-4 text-accent shrink-0" />
                 <div>
                   <h2 className="tecno-heading font-display text-base font-bold text-textI">
-                    {mode === "gameover" ? "Game Over" : "Asteroids Leaderboard"}
+                    {mode === "gameover"
+                      ? victory
+                        ? `Level ${MAX_LEVEL} Cleared!`
+                        : "Game Over"
+                      : "Asteroids Leaderboard"}
                   </h2>
                   <p className="text-[11px] font-mono text-textIII">
                     {mode === "gameover"
-                      ? `Score ${score} · Wave ${wave} · ${elementsBlasted} elements blasted`
+                      ? `Score ${score.toLocaleString()} · Level ${wave}/${MAX_LEVEL} · ${elementsBlasted} blasted`
+                      : highScore > 0
+                      ? `Top global scores · Your Best: ${highScore.toLocaleString()}`
                       : "Top global scores"}
                   </p>
                 </div>
@@ -137,6 +155,23 @@ export default function LeaderboardModal({
                 <XMarkIcon className="w-4 h-4" />
               </button>
             </div>
+
+            {mode === "gameover" && highScore > 0 && (
+              <div
+                className={`px-3 py-2 rounded-lg border text-xs font-mono flex items-center justify-between ${
+                  isNewHighScore
+                    ? "border-border-strong bg-accent-muted text-status font-semibold"
+                    : "border-border bg-bgColor/70 text-textII"
+                }`}
+              >
+                <span>
+                  {isNewHighScore ? "New Personal Best Saved!" : "Personal Best"}
+                </span>
+                <span className="tabular-nums text-textI">
+                  {highScore.toLocaleString()} pts
+                </span>
+              </div>
+            )}
 
             {mode === "gameover" && score > 0 && !savedInfo && (
               <form
@@ -185,7 +220,7 @@ export default function LeaderboardModal({
             <div className="space-y-2">
               <div className="flex items-center justify-between text-[11px] font-mono text-textIII border-b border-hairline pb-1.5">
                 <span>Top Pilots</span>
-                <span>Score · Wave</span>
+                <span>Score · Level</span>
               </div>
 
               {loading ? (
@@ -219,7 +254,7 @@ export default function LeaderboardModal({
                           <span className="text-textI font-medium">
                             {row.score.toLocaleString()}
                           </span>
-                          <span className="text-textIII"> · W{row.wave}</span>
+                          <span className="text-textIII"> · Lv{row.wave}</span>
                         </div>
                       </li>
                     );
