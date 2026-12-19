@@ -4,7 +4,7 @@ import { ThemeProvider } from "../context/ThemeContext";
 import { ToastProvider } from "../context/ToastContext";
 import AppShell from "../components/AppShell";
 import FirebaseAnalytics from "../components/FirebaseAnalytics";
-import { SITE_NAME, SITE_URL, TWITTER_HANDLE } from "../lib/site";
+import { APP_NAME, SITE_NAME, SITE_URL, TWITTER_HANDLE } from "../lib/site";
 
 const nunito = Nunito({
   subsets: ["latin"],
@@ -35,7 +35,7 @@ export const metadata = {
   },
   description:
     "Full-stack software developer based in Lagos, Nigeria building SaaS platforms, healthcare software, commerce backends, and web applications.",
-  applicationName: SITE_NAME,
+  applicationName: APP_NAME,
   authors: [{ name: SITE_NAME, url: "https://github.com/A-believer" }],
   creator: SITE_NAME,
   publisher: SITE_NAME,

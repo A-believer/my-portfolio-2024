@@ -4,6 +4,7 @@ export function drawSpaceship(ctx, ship, palette, state) {
   const {
     now,
     thrusting,
+    reversing = false,
     turnDir = 0,
     weaponTier = 1,
     activeSpecial = null,
@@ -27,6 +28,8 @@ export function drawSpaceship(ctx, ship, palette, state) {
   // Twin afterburner thruster cones
   const flameLen = thrusting
     ? 11 + Math.sin(now * 0.06) * 3.5 + Math.random() * 3
+    : reversing
+    ? 1.8 + Math.sin(now * 0.03) * 0.6
     : 3.5 + Math.sin(now * 0.03) * 1.2;
 
   for (const offsetY of [-5.5, 5.5]) {
@@ -49,6 +52,34 @@ export function drawSpaceship(ctx, ship, palette, state) {
     ctx.lineTo(-11, offsetY + 1.3);
     ctx.closePath();
     ctx.fill();
+  }
+
+  // Forward-pointing retro-thruster jets when reversing
+  if (reversing) {
+    const retroLen = 6 + Math.sin(now * 0.07) * 2 + Math.random() * 2;
+    for (const offsetY of [-8.2, 8.2]) {
+      const retroGrad = ctx.createLinearGradient(5, offsetY, 5 + retroLen, offsetY);
+      retroGrad.addColorStop(0, palette.canopyStart);
+      retroGrad.addColorStop(1, "rgba(56, 189, 248, 0)");
+
+      ctx.fillStyle = retroGrad;
+      ctx.beginPath();
+      ctx.moveTo(5, offsetY - 1.8);
+      ctx.lineTo(5 + retroLen, offsetY);
+      ctx.lineTo(5, offsetY + 1.8);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = "#FFFFFF";
+      ctx.globalAlpha = 0.7;
+      ctx.beginPath();
+      ctx.moveTo(5, offsetY - 0.8);
+      ctx.lineTo(5 + retroLen * 0.45, offsetY);
+      ctx.lineTo(5, offsetY + 0.8);
+      ctx.closePath();
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    }
   }
 
   // Swept delta wings

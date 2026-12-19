@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { motion } from "framer-motion";
+import { PROFILE } from "../data/portfolio";
+import MaltIcon from "./icons/MaltIcon";
 
 const NAV_TABS = [
   { href: "/", label: "About" },
@@ -48,6 +50,20 @@ export default function HeaderComp() {
                 </li>
               );
             })}
+            <li className="shrink-0 flex items-center pl-1 sm:pl-1.5">
+              <span className="h-3.5 w-px bg-border mr-1.5 sm:mr-2" aria-hidden="true" />
+              <a
+                href={PROFILE.buyMeAMaltUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                title="Buy me a malt"
+                className="inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-md border border-border bg-bg-secondary/70 hover:border-border-strong text-textI transition-colors"
+              >
+                <MaltIcon className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                <span className="hidden sm:inline">Buy me a malt</span>
+                <span className="sm:hidden">Malt</span>
+              </a>
+            </li>
           </ul>
         </nav>
       </div>

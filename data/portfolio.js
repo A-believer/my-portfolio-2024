@@ -5,6 +5,7 @@ export const PROFILE = {
   email: "a.believer001@gmail.com",
   notificationEmail: "a.believer001@gmail.com",
   githubUrl: "https://github.com/A-believer",
+  buyMeAMaltUrl: "https://buymeamalt.com/@davidabolade",
   resumePath: "/David_Abolade_Resume.pdf",
 };
 
@@ -42,6 +43,13 @@ export const SOCIAL_LINKS = [
     label: "WhatsApp",
     value: "+234 813 814 6850",
     href: "https://wa.me/2348138146850",
+    external: true,
+  },
+  {
+    id: "buymeamalt",
+    label: "Buy Me a Malt",
+    value: "buymeamalt.com/@davidabolade",
+    href: "https://buymeamalt.com/@davidabolade",
     external: true,
   },
 ];

@@ -1,5 +1,6 @@
 export default function manifest() {
   return {
+    id: "david-abolade-2026",
     name: "David Abolade — Full-Stack Software Developer",
     short_name: "David Abolade",
     description:

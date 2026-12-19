@@ -1,18 +1,77 @@
+import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import {
-  createLeaderboardEntry,
+  findDeviceLeaderboardEntry,
   listLeaderboard,
   StorageConfigError,
+  upsertLeaderboardEntry,
 } from "../../../lib/db";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+const DEVICE_COOKIE_NAME = "asteroids_device_id";
+const DEVICE_COOKIE_MAX_AGE = 60 * 60 * 24 * 365 * 2; // 2 years
+
+function sanitizeDeviceId(raw) {
+  const value = String(raw ?? "").trim();
+  if (!value || value.length < 8 || value.length > 128) return "";
+  if (!/^[a-zA-Z0-9_-]+$/.test(value)) return "";
+  return value;
+}
+
+function sanitizeDeviceInfo(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const allowedTypes = new Set(["mobile", "tablet", "desktop"]);
+  const rawType = String(raw.deviceType ?? "").trim().toLowerCase();
+  return {
+    deviceType: allowedTypes.has(rawType) ? rawType : "desktop",
+    os: String(raw.os ?? "").trim().slice(0, 32),
+    browser: String(raw.browser ?? "").trim().slice(0, 32),
+    screen: String(raw.screen ?? "").trim().slice(0, 24),
+    timezone: String(raw.timezone ?? "").trim().slice(0, 64),
+    fingerprint: String(raw.fingerprint ?? "").trim().slice(0, 64),
+  };
+}
+
+function computeDeviceFingerprint(clientFingerprint, userAgent) {
+  const seed = `${clientFingerprint || ""}|${userAgent || ""}`;
+  if (seed === "|") return "";
+  return crypto.createHash("sha256").update(seed).digest("hex").slice(0, 32);
+}
+
+function attachDeviceCookie(response, deviceId) {
+  if (!deviceId) return response;
+  response.cookies.set(DEVICE_COOKIE_NAME, deviceId, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+    path: "/",
+    maxAge: DEVICE_COOKIE_MAX_AGE,
+  });
+  return response;
+}
+
+export async function GET(request) {
   try {
-    const { entries, storage } = await listLeaderboard(15);
+    const cookieDeviceId = sanitizeDeviceId(
+      request.cookies?.get(DEVICE_COOKIE_NAME)?.value
+    );
+    const [{ entries, storage }, deviceMatch] = await Promise.all([
+      listLeaderboard(15),
+      cookieDeviceId
+        ? findDeviceLeaderboardEntry({ deviceId: cookieDeviceId })
+        : Promise.resolve(null),
+    ]);
+
     return NextResponse.json(
-      { entries, storage },
+      {
+        entries,
+        storage,
+        deviceEntry: deviceMatch
+          ? { ...deviceMatch.entry, rank: deviceMatch.rank }
+          : null,
+      },
       {
         status: 200,
         headers: { "Cache-Control": "no-store, max-age=0" },
@@ -76,23 +135,48 @@ export async function POST(request) {
       );
     }
 
-    const result = await createLeaderboardEntry({
+    const cookieDeviceId = sanitizeDeviceId(
+      request.cookies?.get(DEVICE_COOKIE_NAME)?.value
+    );
+    const bodyDeviceId = sanitizeDeviceId(body?.deviceId);
+    const deviceId = cookieDeviceId || bodyDeviceId || crypto.randomUUID();
+
+    const deviceInfo = sanitizeDeviceInfo(body?.deviceInfo);
+    const userAgent = String(request.headers.get("user-agent") ?? "").slice(
+      0,
+      300
+    );
+    const deviceFingerprint = computeDeviceFingerprint(
+      deviceInfo?.fingerprint || "",
+      userAgent
+    );
+
+    const result = await upsertLeaderboardEntry({
       playerName,
       score,
       wave,
       elementsBlasted,
+      deviceId,
+      deviceFingerprint,
+      deviceInfo,
     });
 
-    return NextResponse.json(
+    const httpStatus = result.status === "created" ? 201 : 200;
+    const response = NextResponse.json(
       {
         ok: true,
         entry: result.entry,
         rank: result.rank,
         entries: result.entries,
         storage: result.storage,
+        status: result.status,
+        improved: result.improved,
+        previousBest: result.previousBest,
       },
-      { status: 201 }
+      { status: httpStatus }
     );
+
+    return attachDeviceCookie(response, deviceId);
   } catch (error) {
     if (error instanceof StorageConfigError) {
       return NextResponse.json({ error: error.message }, { status: 503 });

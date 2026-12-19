@@ -1,6 +1,16 @@
 export const MAX_LIVES = 3;
 export const MAX_LEVEL = 100;
-export const STORAGE_KEY = "portfolio_asteroids_profile_v1";
+export const STORAGE_KEY = "david_abolade_2026_asteroids_profile_v1";
+export const LEGACY_STORAGE_KEY = "portfolio_asteroids_profile_v1";
+
+export function isDesktopDevice() {
+  if (typeof window === "undefined") return false;
+  const wideEnough = window.innerWidth >= 768;
+  const coarsePointer =
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(pointer: coarse)").matches;
+  return wideEnough && !coarsePointer;
+}
 
 export const GAME_PALETTES = {
   dark: {
@@ -221,24 +231,59 @@ export function getLevelTierName(level) {
   return "Cadet";
 }
 
-export function getLevelConfig(rawLevel) {
+export function getLevelConfig(rawLevel, options = {}) {
   const level = Math.max(1, Math.min(MAX_LEVEL, Math.round(Number(rawLevel) || 1)));
+  const isDesktop = Boolean(options?.isDesktop);
   const tierName = getLevelTierName(level);
-  const asteroidCount = Math.min(18, Math.round(3 + (level - 1) * 0.15));
-  const speedMult = Number((0.82 + (level - 1) * 0.0185).toFixed(3));
-  const armoredChance = level < 8 ? 0 : Math.min(0.58, (level - 7) * 0.008);
+  const asteroidCount = isDesktop
+    ? Math.min(24, Math.round(5 + (level - 1) * 0.2))
+    : Math.min(18, Math.round(3 + (level - 1) * 0.15));
+  const speedMult = isDesktop
+    ? Number((1.12 + (level - 1) * 0.022).toFixed(3))
+    : Number((0.82 + (level - 1) * 0.0185).toFixed(3));
+  const armoredChance = isDesktop
+    ? level < 5
+      ? 0
+      : Math.min(0.65, (level - 4) * 0.009)
+    : level < 8
+    ? 0
+    : Math.min(0.58, (level - 7) * 0.008);
   const maxArmorHp = level < 20 ? 2 : level < 55 ? 3 : 4;
-  const enemyCount =
-    level < 10 ? 0 : level < 30 ? 1 : level < 60 ? 2 : level < 90 ? 3 : 4;
-  const enemyFireIntervalMs = Math.max(950, 2600 - level * 16);
+  const enemyCount = isDesktop
+    ? level < 6
+      ? 0
+      : level < 22
+      ? 1
+      : level < 48
+      ? 2
+      : level < 78
+      ? 3
+      : 4
+    : level < 10
+    ? 0
+    : level < 30
+    ? 1
+    : level < 60
+    ? 2
+    : level < 90
+    ? 3
+    : 4;
+  const enemyFireIntervalMs = isDesktop
+    ? Math.max(780, 2250 - level * 16)
+    : Math.max(950, 2600 - level * 16);
   const isBossLevel = level % 10 === 0;
   const bossHp = level === 100 ? 60 : Math.round(10 + level * 0.35);
   const scoreMult = Number((1 + Math.floor((level - 1) / 5) * 0.25).toFixed(2));
   const dropChance = Math.max(0.14, 0.26 - level * 0.001);
+  const droneSpeedBase = isDesktop ? 1.45 : 1.2;
+  const shipAccel = isDesktop ? 0.26 : 0.23;
+  const shipReverseAccel = isDesktop ? 0.19 : 0.17;
+  const shipMaxSpeed = isDesktop ? 7.4 : 6.8;
 
   return {
     level,
     tierName,
+    isDesktop,
     asteroidCount,
     speedMult,
     armoredChance,
@@ -249,6 +294,10 @@ export function getLevelConfig(rawLevel) {
     bossHp,
     scoreMult,
     dropChance,
+    droneSpeedBase,
+    shipAccel,
+    shipReverseAccel,
+    shipMaxSpeed,
   };
 }
 
@@ -263,7 +312,9 @@ const DEFAULT_PROFILE = {
 export function loadPlayerProfile() {
   if (typeof window === "undefined") return { ...DEFAULT_PROFILE };
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
+    const raw =
+      window.localStorage.getItem(STORAGE_KEY) ||
+      window.localStorage.getItem(LEGACY_STORAGE_KEY);
     if (!raw) return { ...DEFAULT_PROFILE };
     const parsed = JSON.parse(raw);
     return {

@@ -1,4 +1,4 @@
-# David Abolade - Portfolio
+# David Abolade — Portfolio (`david-abolade-2026`)
 
 Modern personal portfolio built with Next.js (App Router), React, Tailwind CSS v4, and Heroicons.
 

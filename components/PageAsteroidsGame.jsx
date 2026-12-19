@@ -13,6 +13,7 @@ import {
   SPECIAL_WEAPONS,
   WEAPON_TIERS,
   getLevelConfig,
+  isDesktopDevice,
   loadPlayerProfile,
   savePlayerProfile,
 } from "./asteroids/gameConfig";
@@ -115,11 +116,12 @@ function createEnemyDrone(width, height, levelConfig, now) {
   const x = fromLeft ? -24 : width + 24;
   const y = 90 + Math.random() * Math.max(120, height - 200);
   const hp = levelConfig.level >= 55 ? 3 : levelConfig.level >= 25 ? 2 : 1;
+  const baseSpeed = levelConfig.droneSpeedBase || 1.2;
   return {
     id: nextEntityId(),
     x,
     y,
-    vx: (fromLeft ? 1 : -1) * (1.2 + Math.min(1.5, levelConfig.level * 0.015)),
+    vx: (fromLeft ? 1 : -1) * (baseSpeed + Math.min(1.5, levelConfig.level * 0.015)),
     vy: (Math.random() - 0.5) * 1.1,
     radius: 15,
     hp,
@@ -155,11 +157,31 @@ export default function PageAsteroidsGame({ active, onClose }) {
   const themeRef = useRef(theme);
   const canvasRef = useRef(null);
   const modifiedElsRef = useRef(new Map());
-  const keysRef = useRef({ left: false, right: false, up: false, fire: false });
-  const touchActionRef = useRef({ left: false, right: false, up: false, fire: false });
+  const keysRef = useRef({
+    left: false,
+    right: false,
+    up: false,
+    down: false,
+    fire: false,
+  });
+  const touchActionRef = useRef({
+    left: false,
+    right: false,
+    up: false,
+    down: false,
+    fire: false,
+  });
   const mouseRef = useRef({ firing: false, x: 0, y: 0 });
   const pausedRef = useRef(false);
+  const desktopModeRef = useRef(false);
+  const runSummaryRef = useRef({
+    score: 0,
+    wave: 1,
+    victory: false,
+    gameOver: false,
+  });
 
+  const [desktopMode, setDesktopMode] = useState(false);
   const [startLevel, setStartLevel] = useState(1);
   const [levelPickerOpen, setLevelPickerOpen] = useState(false);
   const [modalMode, setModalMode] = useState(null); // null | "view" | "gameover"
@@ -184,17 +206,53 @@ export default function PageAsteroidsGame({ active, onClose }) {
     themeRef.current = theme;
   }, [theme]);
 
+  useEffect(() => {
+    const syncDesktopMode = () => {
+      const next = isDesktopDevice();
+      desktopModeRef.current = next;
+      setDesktopMode(next);
+    };
+    syncDesktopMode();
+    window.addEventListener("resize", syncDesktopMode);
+    return () => window.removeEventListener("resize", syncDesktopMode);
+  }, [active]);
+
+  useEffect(() => {
+    if (!active) {
+      delete document.documentElement.dataset.asteroidsActive;
+      return;
+    }
+    document.documentElement.dataset.asteroidsActive = "true";
+    return () => {
+      delete document.documentElement.dataset.asteroidsActive;
+    };
+  }, [active]);
+
   const restoreDomElements = useCallback(() => {
     restoreAllDomElements(modifiedElsRef.current);
   }, []);
 
-  const handleExit = useCallback(() => {
-    restoreDomElements();
-    setLevelPickerOpen(false);
-    setModalMode(null);
-    setStartLevel(1);
-    onClose();
-  }, [onClose, restoreDomElements]);
+  const handleExit = useCallback(
+    (options = {}) => {
+      const summary = runSummaryRef.current;
+      const shouldPrompt =
+        !options.suppressPrompt &&
+        (Boolean(options.fromGameOver) || summary.gameOver || summary.score > 0);
+      const exitPayload = {
+        finished: shouldPrompt,
+        score: summary.score,
+        wave: summary.wave,
+        victory: summary.victory,
+      };
+      restoreDomElements();
+      setLevelPickerOpen(false);
+      setModalMode(null);
+      setStartLevel(1);
+      runSummaryRef.current = { score: 0, wave: 1, victory: false, gameOver: false };
+      onClose(exitPayload);
+    },
+    [onClose, restoreDomElements]
+  );
 
   // Restore DOM if route changes while playing
   const initialPathRef = useRef(pathname);
@@ -204,7 +262,7 @@ export default function PageAsteroidsGame({ active, onClose }) {
       return;
     }
     if (pathname !== initialPathRef.current) {
-      handleExit();
+      handleExit({ suppressPrompt: true });
     }
   }, [active, pathname, handleExit]);
 
@@ -334,7 +392,7 @@ export default function PageAsteroidsGame({ active, onClose }) {
     };
 
     let level = Math.max(1, Math.min(MAX_LEVEL, startLevel));
-    let levelConfig = getLevelConfig(level);
+    let levelConfig = getLevelConfig(level, { isDesktop: desktopModeRef.current });
     let score = 0;
     const previousBest = initialProfile.highScore;
     let highScore = initialProfile.highScore;
@@ -348,6 +406,7 @@ export default function PageAsteroidsGame({ active, onClose }) {
     let shake = 0;
     let gameOver = false;
     let victory = false;
+    runSummaryRef.current = { score: 0, wave: level, victory: false, gameOver: false };
 
     let weaponTier = 1;
     let activeSpecial = null;
@@ -365,7 +424,7 @@ export default function PageAsteroidsGame({ active, onClose }) {
     let enemies = [];
 
     const spawnLevel = (lvl, nowMs, showBanner = true) => {
-      levelConfig = getLevelConfig(lvl);
+      levelConfig = getLevelConfig(lvl, { isDesktop: desktopModeRef.current });
       asteroids = Array.from({ length: levelConfig.asteroidCount }, () =>
         createAsteroid(width, height, "large", null, null, levelConfig, false)
       );
@@ -397,6 +456,7 @@ export default function PageAsteroidsGame({ active, onClose }) {
 
     const syncHud = (nowMs = performance.now()) => {
       lastHudSyncAt = nowMs;
+      runSummaryRef.current = { score, wave: level, victory, gameOver };
       const specialTimeLeftMs =
         activeSpecial && specialExpiresAt > nowMs
           ? Math.max(0, specialExpiresAt - nowMs)
@@ -755,6 +815,9 @@ export default function PageAsteroidsGame({ active, onClose }) {
       } else if (k === "arrowup" || k === "w") {
         e.preventDefault();
         keysRef.current.up = true;
+      } else if (k === "arrowdown" || k === "s") {
+        e.preventDefault();
+        keysRef.current.down = true;
       } else if (e.code === "Space") {
         e.preventDefault();
         keysRef.current.fire = true;
@@ -771,6 +834,8 @@ export default function PageAsteroidsGame({ active, onClose }) {
         keysRef.current.right = false;
       } else if (k === "arrowup" || k === "w") {
         keysRef.current.up = false;
+      } else if (k === "arrowdown" || k === "s") {
+        keysRef.current.down = false;
       } else if (e.code === "Space") {
         keysRef.current.fire = false;
       }
@@ -804,6 +869,7 @@ export default function PageAsteroidsGame({ active, onClose }) {
     let frameCount = 0;
     let rafId = 0;
     let thrusting = false;
+    let reversing = false;
     let turnDir = 0;
 
     const tick = () => {
@@ -827,6 +893,7 @@ export default function PageAsteroidsGame({ active, onClose }) {
         const left = keysRef.current.left || touchActionRef.current.left;
         const right = keysRef.current.right || touchActionRef.current.right;
         const up = keysRef.current.up || touchActionRef.current.up;
+        const down = keysRef.current.down || touchActionRef.current.down;
         const firing =
           keysRef.current.fire ||
           touchActionRef.current.fire ||
@@ -834,12 +901,17 @@ export default function PageAsteroidsGame({ active, onClose }) {
 
         turnDir = (right ? 1 : 0) - (left ? 1 : 0);
         thrusting = up;
+        reversing = down;
+
+        const shipAccel = levelConfig.shipAccel || 0.23;
+        const shipReverseAccel = levelConfig.shipReverseAccel || 0.17;
+        const shipMaxSpeed = levelConfig.shipMaxSpeed || 6.8;
 
         if (left) ship.angle -= 0.075;
         if (right) ship.angle += 0.075;
         if (up) {
-          ship.vx += Math.cos(ship.angle) * 0.23;
-          ship.vy += Math.sin(ship.angle) * 0.23;
+          ship.vx += Math.cos(ship.angle) * shipAccel;
+          ship.vy += Math.sin(ship.angle) * shipAccel;
           if (Math.random() < 0.75 && particles.length < 220) {
             particles.push({
               x: ship.x - Math.cos(ship.angle) * 14,
@@ -850,6 +922,22 @@ export default function PageAsteroidsGame({ active, onClose }) {
               decay: 0.06,
               size: 2,
               color: palette.thrusterOuter,
+            });
+          }
+        }
+        if (down) {
+          ship.vx -= Math.cos(ship.angle) * shipReverseAccel;
+          ship.vy -= Math.sin(ship.angle) * shipReverseAccel;
+          if (Math.random() < 0.55 && particles.length < 220) {
+            particles.push({
+              x: ship.x + Math.cos(ship.angle) * 10,
+              y: ship.y + Math.sin(ship.angle) * 10,
+              vx: Math.cos(ship.angle) * 1.8 + (Math.random() - 0.5) * 1.0,
+              vy: Math.sin(ship.angle) * 1.8 + (Math.random() - 0.5) * 1.0,
+              life: 0.55,
+              decay: 0.07,
+              size: 1.6,
+              color: palette.canopyStart,
             });
           }
         }
@@ -867,9 +955,9 @@ export default function PageAsteroidsGame({ active, onClose }) {
         ship.vx *= 0.985;
         ship.vy *= 0.985;
         const speed = Math.hypot(ship.vx, ship.vy);
-        if (speed > 6.8) {
-          ship.vx = (ship.vx / speed) * 6.8;
-          ship.vy = (ship.vy / speed) * 6.8;
+        if (speed > shipMaxSpeed) {
+          ship.vx = (ship.vx / speed) * shipMaxSpeed;
+          ship.vy = (ship.vy / speed) * shipMaxSpeed;
         }
         ship.x = (ship.x + ship.vx + width) % width;
         ship.y = (ship.y + ship.vy + height) % height;
@@ -1077,7 +1165,7 @@ export default function PageAsteroidsGame({ active, onClose }) {
           if (drone.x < -28) drone.x = width + 24;
           if (drone.x > width + 28) drone.x = -24;
           if (drone.y < 76) drone.vy = Math.abs(drone.vy) + 0.05;
-          if (drone.y > height - 70) drone.vy = -Math.abs(drone.vy) - 0.05;
+          if (drone.y > height - 80) drone.vy = -Math.abs(drone.vy) - 0.05;
 
           if (now >= drone.nextFireAt && enemyBullets.length < 24) {
             drone.nextFireAt =
@@ -1255,6 +1343,7 @@ export default function PageAsteroidsGame({ active, onClose }) {
         drawSpaceship(ctx, ship, palette, {
           now,
           thrusting,
+          reversing,
           turnDir,
           weaponTier,
           activeSpecial,
@@ -1298,6 +1387,7 @@ export default function PageAsteroidsGame({ active, onClose }) {
 
       <GameHud
         hud={hud}
+        isDesktop={desktopMode}
         levelPickerOpen={levelPickerOpen}
         onToggleLevelPicker={() => setLevelPickerOpen((v) => !v)}
         onSelectStartLevel={handleSelectStartLevel}
@@ -1308,34 +1398,52 @@ export default function PageAsteroidsGame({ active, onClose }) {
         onExit={handleExit}
       />
 
-      {/* Controls hint */}
-      <div className="hidden sm:flex fixed bottom-16 left-1/2 -translate-x-1/2 z-[60] pointer-events-none px-3 py-1 rounded-full header-surface border border-border text-[11px] font-mono text-textIII">
-        WASD / Arrows to fly · Space or Hold Click to shoot · Blast page UI & collect upgrades · Esc to exit
-      </div>
-
       {/* Touch controls for mobile */}
-      <div className="sm:hidden fixed bottom-16 inset-x-4 z-[60] flex items-center justify-between pointer-events-none">
-        <div className="flex items-center gap-1.5 pointer-events-auto">
-          {[
-            { key: "left", label: "◀" },
-            { key: "up", label: "▲" },
-            { key: "right", label: "▶" },
-          ].map((btn) => (
-            <button
-              key={btn.key}
-              type="button"
-              onTouchStart={(e) => {
-                e.preventDefault();
-                touchActionRef.current[btn.key] = true;
-              }}
-              onTouchEnd={() => {
-                touchActionRef.current[btn.key] = false;
-              }}
-              className="w-10 h-10 rounded-full header-surface border border-border-strong text-textI font-mono text-xs flex items-center justify-center active:scale-95"
-            >
-              {btn.label}
-            </button>
-          ))}
+      <div className="sm:hidden fixed bottom-12 inset-x-3 z-[60] flex items-end justify-between pointer-events-none">
+        <div className="flex flex-col items-center gap-1 pointer-events-auto">
+          <button
+            type="button"
+            aria-label="Thrust forward"
+            onTouchStart={(e) => {
+              e.preventDefault();
+              touchActionRef.current.up = true;
+            }}
+            onTouchEnd={() => {
+              touchActionRef.current.up = false;
+            }}
+            onTouchCancel={() => {
+              touchActionRef.current.up = false;
+            }}
+            className="w-10 h-10 rounded-full header-surface border border-border-strong text-textI font-mono text-xs flex items-center justify-center active:scale-95"
+          >
+            ▲
+          </button>
+          <div className="flex items-center gap-1">
+            {[
+              { key: "left", label: "◀", aria: "Turn left" },
+              { key: "down", label: "▼", aria: "Reverse" },
+              { key: "right", label: "▶", aria: "Turn right" },
+            ].map((btn) => (
+              <button
+                key={btn.key}
+                type="button"
+                aria-label={btn.aria}
+                onTouchStart={(e) => {
+                  e.preventDefault();
+                  touchActionRef.current[btn.key] = true;
+                }}
+                onTouchEnd={() => {
+                  touchActionRef.current[btn.key] = false;
+                }}
+                onTouchCancel={() => {
+                  touchActionRef.current[btn.key] = false;
+                }}
+                className="w-10 h-10 rounded-full header-surface border border-border-strong text-textI font-mono text-xs flex items-center justify-center active:scale-95"
+              >
+                {btn.label}
+              </button>
+            ))}
+          </div>
         </div>
 
         <button
@@ -1347,7 +1455,10 @@ export default function PageAsteroidsGame({ active, onClose }) {
           onTouchEnd={() => {
             touchActionRef.current.fire = false;
           }}
-          className="btn-primary pointer-events-auto px-4 h-10 rounded-full font-mono text-xs font-semibold active:scale-95"
+          onTouchCancel={() => {
+            touchActionRef.current.fire = false;
+          }}
+          className="btn-primary pointer-events-auto self-end px-4 h-11 rounded-full font-mono text-xs font-semibold active:scale-95"
         >
           FIRE
         </button>
@@ -1367,7 +1478,7 @@ export default function PageAsteroidsGame({ active, onClose }) {
         onPlayAgain={handlePlayAgain}
         onClose={() => {
           if (modalMode === "gameover") {
-            handleExit();
+            handleExit({ fromGameOver: true });
           } else {
             setModalMode(null);
           }

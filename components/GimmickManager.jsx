@@ -10,6 +10,7 @@ import {
 import FireflyField from "./FireflyField";
 import PageAsteroidsGame from "./PageAsteroidsGame";
 import LeaderboardModal from "./LeaderboardModal";
+import BuyMeAMaltModal from "./BuyMeAMaltModal";
 import { loadPlayerProfile } from "./asteroids/gameConfig";
 
 const HOLD_DURATION_MS = 450;
@@ -28,6 +29,7 @@ export default function GimmickManager() {
   const [holdTarget, setHoldTarget] = useState(null); // null | { key: "s" | "f", label: string }
   const [savedBest, setSavedBest] = useState(0);
   const [savedPlayerName, setSavedPlayerName] = useState("");
+  const [maltPrompt, setMaltPrompt] = useState(null);
 
   const holdTimerRef = useRef(null);
   const heldKeyRef = useRef(null);
@@ -106,7 +108,12 @@ export default function GimmickManager() {
 
       <PageAsteroidsGame
         active={gameActive}
-        onClose={() => setGameActive(false)}
+        onClose={(summary) => {
+          setGameActive(false);
+          if (summary?.finished) {
+            setMaltPrompt(summary);
+          }
+        }}
       />
 
       <LeaderboardModal
@@ -116,6 +123,13 @@ export default function GimmickManager() {
         defaultPlayerName={savedPlayerName}
         onPlayerNameSaved={(name) => setSavedPlayerName(name)}
         onClose={() => setLeaderboardOpen(false)}
+      />
+
+      <BuyMeAMaltModal
+        open={Boolean(maltPrompt)}
+        onClose={() => setMaltPrompt(null)}
+        context="game"
+        meta={maltPrompt}
       />
 
       {/* Hold-key progress pill */}

@@ -5,6 +5,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { TrophyIcon, XMarkIcon } from "@heroicons/react/24/outline";
 import { useToast } from "../context/ToastContext";
 import { MAX_LEVEL, savePlayerProfile } from "./asteroids/gameConfig";
+import { getDeviceIdentity } from "./asteroids/deviceInfo";
 
 export default function LeaderboardModal({
   open,
@@ -25,7 +26,8 @@ export default function LeaderboardModal({
   const [loading, setLoading] = useState(false);
   const [playerName, setPlayerName] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const [savedInfo, setSavedInfo] = useState(null); // { id, rank }
+  const [savedInfo, setSavedInfo] = useState(null); // { id, rank, status, previousBest, score }
+  const [deviceEntry, setDeviceEntry] = useState(null);
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -42,6 +44,7 @@ export default function LeaderboardModal({
         if (Array.isArray(data?.entries)) {
           setEntries(data.entries);
         }
+        setDeviceEntry(data?.deviceEntry || null);
       })
       .catch(() => {})
       .finally(() => setLoading(false));
@@ -64,6 +67,7 @@ export default function LeaderboardModal({
     setSubmitting(true);
     setError("");
     try {
+      const { deviceId, deviceInfo } = getDeviceIdentity();
       const res = await fetch("/api/leaderboard", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -72,6 +76,8 @@ export default function LeaderboardModal({
           score,
           wave,
           elementsBlasted,
+          deviceId,
+          deviceInfo,
         }),
       });
       const data = await res.json();
@@ -85,13 +91,37 @@ export default function LeaderboardModal({
       if (Array.isArray(data.entries)) {
         setEntries(data.entries);
       }
+      if (data.entry) {
+        setDeviceEntry({ ...data.entry, rank: data.rank });
+      }
       savePlayerProfile({ lastPlayerName: trimmed });
       if (onPlayerNameSaved) onPlayerNameSaved(trimmed);
-      setSavedInfo({ id: data.entry?.id, rank: data.rank });
-      toast.success(
-        `Saved! You ranked #${data.rank} on the leaderboard.`,
-        "Score Recorded"
-      );
+      setSavedInfo({
+        id: data.entry?.id,
+        rank: data.rank,
+        status: data.status || "created",
+        previousBest: Number(data.previousBest) || 0,
+        score: Number(data.entry?.score) || score,
+      });
+
+      if (data.status === "kept_best") {
+        toast.info(
+          `One entry per device — kept your higher best of ${(
+            Number(data.previousBest) || score
+          ).toLocaleString()} pts (#${data.rank}).`,
+          "Best Score Kept"
+        );
+      } else if (data.status === "updated") {
+        toast.success(
+          `New personal best! Updated your entry to #${data.rank}.`,
+          "Score Updated"
+        );
+      } else {
+        toast.success(
+          `Saved! You ranked #${data.rank} on the leaderboard.`,
+          "Score Recorded"
+        );
+      }
     } catch {
       const msg = "Network error while saving score.";
       setError(msg);
@@ -211,9 +241,27 @@ export default function LeaderboardModal({
               </form>
             )}
 
+            {mode === "gameover" &&
+              deviceEntry &&
+              !savedInfo &&
+              score > 0 &&
+              deviceEntry.score >= score && (
+                <div className="px-3 py-2 rounded-lg border border-border bg-bgColor/70 text-[11px] font-mono text-textII">
+                  One entry per device: this device already holds{" "}
+                  <span className="text-textI font-semibold">
+                    {deviceEntry.score.toLocaleString()} pts (#{deviceEntry.rank})
+                  </span>
+                  . Submitting won&apos;t create a duplicate.
+                </div>
+              )}
+
             {savedInfo && (
               <div className="px-3 py-2 rounded-lg border border-border bg-accent-muted text-xs font-mono text-status">
-                Ranked #{savedInfo.rank} globally!
+                {savedInfo.status === "kept_best"
+                  ? `One entry per device — kept your higher best of ${savedInfo.previousBest.toLocaleString()} pts (#${savedInfo.rank}).`
+                  : savedInfo.status === "updated"
+                  ? `Updated your device entry! Ranked #${savedInfo.rank} globally.`
+                  : `Ranked #${savedInfo.rank} globally!`}
               </div>
             )}
 
@@ -234,7 +282,9 @@ export default function LeaderboardModal({
               ) : (
                 <ul className="divide-y divide-hairline max-h-56 overflow-y-auto">
                   {entries.map((row, idx) => {
-                    const isMine = savedInfo && savedInfo.id === row.id;
+                    const isMine =
+                      (savedInfo && savedInfo.id === row.id) ||
+                      (deviceEntry && deviceEntry.id === row.id);
                     return (
                       <li
                         key={row.id}

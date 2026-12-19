@@ -371,3 +371,9 @@ a:focus-visible {
   background: var(--border-strong);
   border-radius: 3px;
 }
+
+/* Hide bottom dock cleanly while Page Asteroids is active */
+[data-asteroids-active="true"] .asteroids-hide-when-playing {
+  opacity: 0;
+  pointer-events: none;
+}

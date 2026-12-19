@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import gsap from "gsap";
 import { useToast } from "../context/ToastContext";
+import BuyMeAMaltModal from "../components/BuyMeAMaltModal";
 
 function formatEntryDate(value) {
   try {
@@ -37,6 +38,8 @@ export default function GuestbookSection({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+  const [maltModalOpen, setMaltModalOpen] = useState(false);
+  const [lastSignerName, setLastSignerName] = useState("");
 
   useEffect(() => {
     const ctx = gsap.context(() => {
@@ -116,11 +119,13 @@ export default function GuestbookSection({
           ...prev.filter((item) => item.id !== data.entry.id),
         ]);
       }
+      setLastSignerName(form.name.trim());
       setLoadError("");
       setForm({ name: "", email: "", comment: "", website: "" });
       const msg = "Signed! Thanks for visiting.";
       setSuccess(msg);
       toast.success(msg, "Guestbook");
+      setMaltModalOpen(true);
     } catch {
       const msg = "Network error while signing. Please try again.";
       setError(msg);
@@ -282,6 +287,13 @@ export default function GuestbookSection({
           </ul>
         )}
       </div>
+
+      <BuyMeAMaltModal
+        open={maltModalOpen}
+        onClose={() => setMaltModalOpen(false)}
+        context="guestbook"
+        meta={{ name: lastSignerName }}
+      />
     </section>
   );
 }

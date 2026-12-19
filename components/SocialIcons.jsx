@@ -4,6 +4,7 @@ import { EnvelopeIcon } from "@heroicons/react/24/outline";
 import GithubComp from "./icons/GithubComp";
 import LinkedInComp from "./icons/LinkedInComp";
 import TwitterComp from "./icons/TwitterComp";
+import MaltIcon from "./icons/MaltIcon";
 import { SOCIAL_LINKS } from "../data/portfolio";
 
 function WhatsAppIcon({ className = "w-4 h-4" }) {
@@ -30,6 +31,7 @@ const ICONS = {
   linkedin: LinkedInComp,
   twitter: TwitterComp,
   whatsapp: WhatsAppIcon,
+  buymeamalt: MaltIcon,
 };
 
 export default function SocialIcons({ iconOnly = false }) {
